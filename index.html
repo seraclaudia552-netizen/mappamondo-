@@ -1,0 +1,3793 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Atlante 3D" />
+  <meta name="theme-color" content="#f8fafc" />
+  <title>Atlante Personale 3D</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Font Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Three.js & TopoJSON Client per Globo 3D + Effetto Grattamondo -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+
+  <!-- Leaflet per Mappa Stradale & Satellite -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #f8fafc;
+      user-select: none;
+    }
+
+    input, textarea, select {
+      user-select: text;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    .pt-safe {
+      padding-top: max(12px, var(--safe-top));
+    }
+    .pb-safe {
+      padding-bottom: max(14px, var(--safe-bottom));
+    }
+    .nav-bar-height {
+      height: calc(64px + var(--safe-bottom));
+      padding-bottom: var(--safe-bottom);
+    }
+    .scroll-bottom-pad {
+      padding-bottom: calc(96px + var(--safe-bottom));
+    }
+
+    /* Pin overlay 2D per vista Stradale/Satellite */
+    .pin-bubble {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 14px rgba(15, 23, 42, 0.24);
+    }
+    .pin-bubble-inner {
+      transform: rotate(45deg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pin-visited {
+      border: 2.5px solid #ffffff;
+      color: #ffffff;
+    }
+    .pin-wishlist {
+      background-color: #ffffff !important;
+      border: 2.5px dashed currentColor;
+    }
+    .pin-star-badge {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #eab308;
+      color: #ffffff;
+      font-size: 9px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.5px solid #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+      z-index: 5;
+    }
+
+    /* Etichetta fluttuante 3D sul globo al passaggio */
+    .globe-hover-tag {
+      position: fixed;
+      pointer-events: none;
+      transform: translate(-50%, -135%);
+      z-index: 25;
+      transition: opacity 0.15s ease;
+    }
+
+    /* Pulizia UI Leaflet */
+    .leaflet-control-attribution {
+      background: rgba(255, 255, 255, 0.78) !important;
+      backdrop-filter: blur(6px);
+      font-size: 9px !important;
+      border-radius: 6px !important;
+      margin-bottom: calc(68px + var(--safe-bottom)) !important;
+    }
+    .leaflet-control-zoom {
+      display: none !important;
+    }
+    .custom-leaflet-icon {
+      background: transparent !important;
+      border: none !important;
+    }
+
+    @keyframes slideUpSheet {
+      from { transform: translateY(100%); opacity: 0.6; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-sheet {
+      animation: slideUpSheet 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
+</head>
+<body class="antialiased text-slate-800">
+
+  <div id="app-root" class="relative w-full h-full overflow-hidden">
+
+    <!-- =====================================================================
+         SCHERMATA 1: GLOBO 3D TENUE + MAPPA STRADALE + SATELLITE BLOCCATO
+         ===================================================================== -->
+    <main id="tab-map" class="relative w-full h-full">
+
+      <!-- Globo 3D Three.js a colori pastello/naturali tenui -->
+      <div id="globe-container" class="fixed inset-0 w-full h-full bg-[#162133] z-0">
+        <canvas id="globe-canvas" class="block w-full h-full touch-none"></canvas>
+      </div>
+
+      <!-- Etichetta hover 3D -->
+      <div id="globe-hover-tag" class="globe-hover-tag hidden bg-white/95 backdrop-blur-md text-slate-800 px-3 py-1.5 rounded-xl shadow-lg border border-slate-200 text-xs font-semibold whitespace-nowrap"></div>
+
+      <!-- Mappa Dettaglio 2D Leaflet (Stradale / Satellite fisso a ogni zoom) -->
+      <div id="leaflet-container" class="hidden fixed inset-0 w-full h-full z-10 bg-slate-100">
+        <div id="leaflet-map" class="w-full h-full"></div>
+      </div>
+
+      <!-- HEADER FLOTTANTE -->
+      <header class="fixed top-0 inset-x-0 z-30 pt-safe px-3 pointer-events-none">
+        <div class="max-w-xl mx-auto flex flex-col gap-2">
+
+          <!-- Barra di Ricerca & Pulsante GPS -->
+          <div class="flex items-center gap-2 pointer-events-auto">
+            <form id="search-form" class="relative flex-1 h-12 bg-white/95 backdrop-blur-md rounded-2xl shadow-lg border border-slate-200/80 flex items-center pl-3.5 pr-1.5">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 mr-2 shrink-0"></i>
+              <input
+                id="search-input"
+                type="text"
+                placeholder="Cerca Palma di Maiorca, Louvre, spiagge..."
+                autocomplete="off"
+                class="w-full bg-transparent text-sm text-slate-800 placeholder-slate-400 focus:outline-none"
+              />
+              <div id="search-loader" class="hidden mx-1.5 shrink-0">
+                <div class="w-4 h-4 border-2 border-slate-300 border-t-slate-700 rounded-full animate-spin"></div>
+              </div>
+              <button id="search-clear" type="button" class="hidden p-1.5 text-slate-400 hover:text-slate-700 shrink-0" aria-label="Cancella">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+              <button type="submit" class="ml-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 active:scale-95 text-white text-xs font-semibold rounded-xl shrink-0 transition">
+                Cerca
+              </button>
+            </form>
+
+            <button
+              id="btn-gps-locate"
+              type="button"
+              title="Dove sono ora"
+              class="h-12 px-3.5 bg-white/95 hover:bg-white active:scale-95 text-slate-800 rounded-2xl shadow-lg border border-slate-200/80 flex items-center gap-1.5 text-xs font-semibold shrink-0 transition"
+            >
+              <i data-lucide="locate-fixed" class="w-4 h-4 text-sky-600"></i>
+              <span class="hidden sm:inline">Qui ora</span>
+            </button>
+          </div>
+
+          <!-- Tendina Risultati Ricerca -->
+          <div id="search-dropdown" class="hidden pointer-events-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-slate-200 divide-y divide-slate-100 max-h-64 overflow-y-auto"></div>
+
+          <!-- Pillole Filtro Orizzontali -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pointer-events-auto py-0.5">
+            <button type="button" data-filter-status="all" class="map-status-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-white shadow-sm shrink-0 transition">
+              Tutti
+            </button>
+            <button type="button" data-filter-status="visited" class="map-status-btn px-3 py-1.5 rounded-full text-xs font-medium bg-white/95 backdrop-blur text-slate-700 border border-slate-200/80 shadow-sm shrink-0 flex items-center gap-1.5 transition">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Visitati
+            </button>
+            <button type="button" data-filter-status="wishlist" class="map-status-btn px-3 py-1.5 rounded-full text-xs font-medium bg-white/95 backdrop-blur text-slate-700 border border-slate-200/80 shadow-sm shrink-0 flex items-center gap-1.5 transition">
+              <span class="w-2 h-2 rounded-full border border-dashed border-amber-500"></span> Da visitare
+            </button>
+            <button type="button" id="btn-filter-5stars" class="px-3 py-1.5 rounded-full text-xs font-medium bg-white/95 backdrop-blur text-slate-700 border border-slate-200/80 shadow-sm shrink-0 flex items-center gap-1 transition">
+              <span class="text-amber-500">★</span> Top 5★
+            </button>
+
+            <div class="w-px h-4 bg-slate-300/70 mx-0.5 shrink-0"></div>
+            <div id="map-cat-filters" class="flex items-center gap-1.5 shrink-0"></div>
+          </div>
+
+          <!-- Selettore Modalità Mappa + Estrai Wishlist + Aggiungi -->
+          <div class="flex items-center justify-between gap-2 pointer-events-auto mt-0.5">
+            <div class="inline-flex bg-white/95 backdrop-blur-md p-1 rounded-2xl shadow-md border border-slate-200/80">
+              <button type="button" data-view-mode="globe" class="view-mode-btn px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-white shadow-xs flex items-center gap-1.5 transition">
+                <i data-lucide="globe" class="w-3.5 h-3.5"></i> Globo 3D
+              </button>
+              <button type="button" data-view-mode="street" class="view-mode-btn px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition">
+                <i data-lucide="map" class="w-3.5 h-3.5"></i> Stradale
+              </button>
+              <button type="button" data-view-mode="satellite" class="view-mode-btn px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition">
+                <i data-lucide="satellite" class="w-3.5 h-3.5"></i> Satellite
+              </button>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <!-- Tasto "Estrai dalla Wishlist" -->
+              <button
+                id="btn-pick-wishlist"
+                type="button"
+                title="Estrai una meta a caso dalla Wishlist"
+                class="h-9 px-2.5 bg-white/95 backdrop-blur-md text-amber-700 hover:bg-amber-50 rounded-xl shadow-md border border-slate-200/80 flex items-center gap-1 text-xs font-semibold active:scale-95 transition"
+              >
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500"></i>
+                <span class="hidden sm:inline">Ispirami</span>
+              </button>
+
+              <!-- Tasto Aggiungi Manuale -->
+              <button
+                id="btn-quick-add"
+                type="button"
+                title="Aggiungi segnaposto"
+                class="w-9 h-9 bg-slate-800 text-white rounded-xl shadow-md flex items-center justify-center active:scale-95 transition"
+              >
+                <i data-lucide="plus" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Controllo rapido Etichette in modalità Satellite + Filtro Viaggio -->
+          <div id="satellite-subbar" class="hidden pointer-events-auto flex items-center gap-2">
+            <button id="btn-toggle-sat-labels" type="button" class="px-2.5 py-1 rounded-xl bg-slate-900/80 text-white backdrop-blur-md text-[11px] font-medium flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="tag" class="w-3 h-3 text-sky-300"></i>
+              <span id="sat-labels-text">Nomi città: ON</span>
+            </button>
+          </div>
+
+        </div>
+      </header>
+
+      <!-- Legenda Grattamondo 3D discreta in basso a sinistra -->
+      <div id="globe-legend" class="fixed left-3 z-20 pointer-events-none" style="bottom: calc(74px + var(--safe-bottom));">
+        <div class="bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-sm border border-slate-200/80 flex items-center gap-3 text-[10px] font-medium text-slate-600">
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-[#6fa882] inline-block"></span> Stato visitato</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-[#dfb978] inline-block"></span> Da visitare</span>
+        </div>
+      </div>
+
+      <!-- Banner esempi iniziali -->
+      <div id="sample-banner" class="hidden fixed inset-x-0 z-25 px-3 pointer-events-none" style="bottom: calc(112px + var(--safe-bottom));">
+        <div class="max-w-md mx-auto bg-white/95 backdrop-blur-md text-slate-800 px-3.5 py-2.5 rounded-2xl shadow-xl border border-slate-200 flex items-center justify-between gap-2 pointer-events-auto">
+          <span class="text-[11px] text-slate-600 leading-tight">4 luoghi di esempio caricati per mostrarti statistiche e itinerari.</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="btn-clear-samples" type="button" class="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-semibold rounded-lg transition">
+              Svuota
+            </button>
+            <button id="btn-dismiss-banner" type="button" class="p-1 text-slate-400 hover:text-slate-700" aria-label="Chiudi avviso">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Sheet Dettaglio Posto Selezionato -->
+      <div id="detail-sheet" class="hidden fixed inset-x-0 bottom-0 z-40 flex justify-center pointer-events-none">
+        <div class="w-full max-w-xl bg-white rounded-t-3xl shadow-2xl border-t border-slate-200 pointer-events-auto animate-sheet pb-safe max-h-[82vh] overflow-y-auto">
+          <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mt-2.5 mb-1"></div>
+          <div id="detail-sheet-body" class="px-5 pt-2 pb-5"></div>
+        </div>
+      </div>
+
+    </main>
+
+    <!-- =====================================================================
+         SCHERMATA 2: DIARIO / ELENCO POSTI
+         ===================================================================== -->
+    <section id="tab-list" class="hidden w-full h-full bg-slate-50 flex-col overflow-hidden">
+      <div class="bg-white border-b border-slate-200 pt-safe px-4 pb-3 shrink-0">
+        <div class="max-w-2xl mx-auto">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h1 class="text-xl font-bold text-slate-900 tracking-tight">Diario Viaggi</h1>
+              <p id="list-count-label" class="text-xs text-slate-500">0 posti salvati</p>
+            </div>
+            <button id="btn-list-new" type="button" class="px-3.5 py-2 bg-slate-800 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-xs active:scale-95 transition">
+              <i data-lucide="plus" class="w-4 h-4"></i> Aggiungi
+            </button>
+          </div>
+
+          <!-- Ricerca interna nel Diario -->
+          <div class="relative mb-2.5">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input
+              id="list-search"
+              type="text"
+              placeholder="Cerca per luogo, città, Stato, viaggio o note..."
+              class="w-full bg-slate-100 text-sm text-slate-800 placeholder-slate-400 rounded-xl pl-10 pr-4 py-2.5 focus:outline-none focus:bg-white focus:ring-2 focus:ring-slate-900/10 border border-transparent focus:border-slate-200 transition"
+            />
+          </div>
+
+          <!-- Filtri Diario -->
+          <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            <select id="list-filter-status" class="bg-slate-100 text-slate-700 text-xs font-medium rounded-xl px-3 py-2 border border-slate-200/60 focus:outline-none">
+              <option value="all">Stato: Tutti</option>
+              <option value="visited">Visitati</option>
+              <option value="wishlist">Da visitare</option>
+            </select>
+            <select id="list-filter-cat" class="bg-slate-100 text-slate-700 text-xs font-medium rounded-xl px-3 py-2 border border-slate-200/60 focus:outline-none">
+              <option value="all">Categoria: Tutte</option>
+            </select>
+            <select id="list-filter-cont" class="bg-slate-100 text-slate-700 text-xs font-medium rounded-xl px-3 py-2 border border-slate-200/60 focus:outline-none">
+              <option value="all">Continente: Tutti</option>
+              <option value="Europa">Europa</option>
+              <option value="Asia">Asia</option>
+              <option value="Africa">Africa</option>
+              <option value="Nord America">Nord America</option>
+              <option value="Sud America">Sud America</option>
+              <option value="Oceania">Oceania</option>
+              <option value="Antartide">Antartide</option>
+            </select>
+            <select id="list-filter-country" class="bg-slate-100 text-slate-700 text-xs font-medium rounded-xl px-3 py-2 border border-slate-200/60 focus:outline-none">
+              <option value="all">Stato/Paese: Tutti</option>
+            </select>
+            <select id="list-filter-trip" class="bg-slate-100 text-slate-700 text-xs font-medium rounded-xl px-3 py-2 border border-slate-200/60 focus:outline-none">
+              <option value="all">Viaggio: Tutti</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto px-4 pt-3 scroll-bottom-pad">
+        <div id="list-cards-container" class="max-w-2xl mx-auto flex flex-col gap-3"></div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SCHERMATA 3: STATISTICHE ULTRA-COMPLETE & PASSAPORTO
+         ===================================================================== -->
+    <section id="tab-stats" class="hidden w-full h-full bg-slate-50 flex-col overflow-hidden">
+      <div class="bg-white border-b border-slate-200 pt-safe px-4 pb-3.5 shrink-0">
+        <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
+          <div>
+            <h1 class="text-xl font-bold text-slate-900 tracking-tight">Passaporto & Statistiche</h1>
+            <p class="text-xs text-slate-500">Stati, continenti, km percorsi e record personali</p>
+          </div>
+          <button id="btn-generate-postcard" type="button" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-xs active:scale-95 transition shrink-0">
+            <i data-lucide="image" class="w-3.5 h-3.5"></i> Cartolina
+          </button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto px-4 pt-4 scroll-bottom-pad">
+        <div class="max-w-2xl mx-auto flex flex-col gap-5">
+
+          <!-- 1. PANORAMICA MONDIALE & BARRA PROGRESSO -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4">
+            <div class="flex items-center justify-between mb-2">
+              <div>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Esplorazione Mondiale</span>
+                <div class="flex items-baseline gap-2">
+                  <span id="kpi-world-pct" class="text-2xl font-extrabold text-slate-900">0.0%</span>
+                  <span class="text-xs text-slate-500">del pianeta (<span id="kpi-countries-ratio">0 / 195</span> Stati)</span>
+                </div>
+              </div>
+              <span id="kpi-continents-badge" class="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-xs font-bold rounded-full">
+                0 / 7 Continenti
+              </span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden mb-4">
+              <div id="world-progress-bar" class="h-full bg-gradient-to-r from-[#7ca982] to-[#5b8e7d] rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+
+            <!-- 6 KPI principali -->
+            <div class="grid grid-cols-3 gap-2">
+              <div class="bg-slate-50/90 p-2.5 rounded-xl border border-slate-100">
+                <div class="text-[10px] font-semibold uppercase text-emerald-700">Visitati</div>
+                <div id="kpi-visited" class="text-lg font-bold text-slate-900">0</div>
+                <div class="text-[10px] text-slate-400">posti esatti</div>
+              </div>
+              <div class="bg-slate-50/90 p-2.5 rounded-xl border border-slate-100">
+                <div class="text-[10px] font-semibold uppercase text-amber-600">Wishlist</div>
+                <div id="kpi-wishlist" class="text-lg font-bold text-slate-900">0</div>
+                <div class="text-[10px] text-slate-400">da visitare</div>
+              </div>
+              <div class="bg-slate-50/90 p-2.5 rounded-xl border border-slate-100">
+                <div class="text-[10px] font-semibold uppercase text-sky-700">Città</div>
+                <div id="kpi-cities" class="text-lg font-bold text-slate-900">0</div>
+                <div class="text-[10px] text-slate-400">esplorate</div>
+              </div>
+              <div class="bg-slate-50/90 p-2.5 rounded-xl border border-slate-100">
+                <div class="text-[10px] font-semibold uppercase text-indigo-600">Km Stimati</div>
+                <div id="kpi-km" class="text-lg font-bold text-slate-900">0</div>
+                <div class="text-[10px] text-slate-400">da casa</div>
+              </div>
+              <div class="bg-slate-50/90 p-2.5 rounded-xl border border-slate-100">
+                <div class="text-[10px] font-semibold uppercase text-amber-600">Media Voti</div>
+                <div id="kpi-avg-rating" class="text-lg font-bold text-slate-900">—</div>
+                <div class="text-[10px] text-slate-400">su 5 stelle</div>
+              </div>
+              <div class="bg-slate-50/90 p-2.5 rounded-xl border border-slate-100">
+                <div class="text-[10px] font-semibold uppercase text-rose-600">Viaggi</div>
+                <div id="kpi-trips" class="text-lg font-bold text-slate-900">0</div>
+                <div class="text-[10px] text-slate-400">itinerari</div>
+              </div>
+            </div>
+
+            <!-- Impostazione Città di Partenza per il calcolo Km -->
+            <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              <span class="text-[11px] text-slate-500 flex items-center gap-1">
+                <i data-lucide="home" class="w-3.5 h-3.5 text-slate-400"></i> Base di partenza Km:
+              </span>
+              <select id="select-home-base" class="bg-slate-100 text-slate-700 text-[11px] font-semibold rounded-lg px-2.5 py-1 border border-slate-200/70 focus:outline-none">
+                <option value="45.4642,9.1900">Milano / Lombardia</option>
+                <option value="45.9215,8.5518">Verbania / Lago Maggiore</option>
+                <option value="45.0703,7.6869">Torino</option>
+                <option value="41.9028,12.4964">Roma</option>
+                <option value="40.8518,14.2681">Napoli</option>
+                <option value="43.7696,11.2558">Firenze</option>
+                <option value="44.4949,11.3426">Bologna</option>
+                <option value="45.4408,12.3155">Venezia</option>
+                <option value="38.1157,13.3615">Palermo</option>
+                <option value="39.2238,9.1217">Cagliari</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 2. PASSAPORTO DEGLI STATI (NOMI ESATTI VISITATI, IN WISHLIST E DA VISITARE) -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Passaporto degli Stati</h2>
+                <p class="text-xs text-slate-500">Elenco completo con nomi esatti e bandiere</p>
+              </div>
+              <div class="inline-flex bg-slate-100 p-0.5 rounded-xl text-[11px] font-semibold">
+                <button type="button" data-passport-tab="visited" class="passport-tab-btn px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs transition">Visitati</button>
+                <button type="button" data-passport-tab="wishlist" class="passport-tab-btn px-2.5 py-1 rounded-lg text-slate-500 transition">Wishlist</button>
+                <button type="button" data-passport-tab="unvisited" class="passport-tab-btn px-2.5 py-1 rounded-lg text-slate-500 transition">Mancanti</button>
+              </div>
+            </div>
+
+            <div id="passport-search-wrap" class="hidden mb-2.5">
+              <input
+                id="search-unvisited-country"
+                type="text"
+                placeholder="Cerca tra gli Stati ancora da visitare..."
+                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:bg-white"
+              />
+            </div>
+
+            <div id="passport-countries-container" class="flex flex-col gap-2 max-h-80 overflow-y-auto"></div>
+          </div>
+
+          <!-- 3. CONTINENTI DETTAGLIATI (% ESATTA, VISITATI VS ANCORA DA VISITARE, STATI INCLUSI) -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4">
+            <div class="mb-3">
+              <h2 class="text-sm font-bold text-slate-900">Percentuale per Ogni Continente</h2>
+              <p class="text-xs text-slate-500">Confronto tra continenti già visitati e ancora da scoprire</p>
+            </div>
+            <div id="stats-continents-list" class="flex flex-col gap-2.5"></div>
+          </div>
+
+          <!-- 4. ESPLORAZIONE PER CATEGORIA (MUSEI, MONUMENTI, SPIAGGE, ECC.) -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4">
+            <div class="mb-3">
+              <h2 class="text-sm font-bold text-slate-900">Esplorazione per Categoria</h2>
+              <p class="text-xs text-slate-500">Tocca una categoria per aprire l'elenco dei luoghi visitati</p>
+            </div>
+            <div id="stats-categories-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+          </div>
+
+          <!-- 5. RECORD PERSONALI, TOP 5 STELLE & STORICO PER ANNO -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4">
+            <h2 class="text-sm font-bold text-slate-900 mb-3">Record & Timeline Viaggi</h2>
+
+            <!-- Record veloci -->
+            <div id="stats-records-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4"></div>
+
+            <!-- Storico per Anno -->
+            <div class="mb-4">
+              <h3 class="text-xs font-bold text-slate-700 mb-2">Posti Visitati per Anno</h3>
+              <div id="stats-yearly-bars" class="flex flex-col gap-2"></div>
+            </div>
+
+            <!-- Top 5 Stelle -->
+            <div>
+              <h3 class="text-xs font-bold text-slate-700 mb-2">I Tuoi Posti Top (5 ★)</h3>
+              <div id="stats-top-places" class="flex flex-col gap-1.5"></div>
+            </div>
+          </div>
+
+          <!-- 6. TRAGUARDI & BADGE SBLOCCABILI -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Traguardi & Badge</h2>
+                <p class="text-xs text-slate-500">Obiettivi sbloccati esplorando il mondo</p>
+              </div>
+              <span id="badges-unlocked-count" class="text-xs font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full">0 / 8</span>
+            </div>
+            <div id="stats-badges-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+          </div>
+
+          <!-- 7. BACKUP & RIPRISTINO DATI -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4">
+            <h2 class="text-sm font-bold text-slate-900 mb-1">Backup & Sicurezza Dati</h2>
+            <p class="text-xs text-slate-500 mb-3">Esporta il tuo atlante in JSON per salvarlo su iCloud Drive o importarlo su un nuovo dispositivo.</p>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-export-backup" type="button" class="flex-1 min-w-[135px] py-2.5 px-3 bg-slate-100 hover:bg-slate-200/70 text-slate-800 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="download" class="w-4 h-4"></i> Esporta JSON
+              </button>
+              <label class="flex-1 min-w-[135px] py-2.5 px-3 bg-slate-100 hover:bg-slate-200/70 text-slate-800 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition">
+                <i data-lucide="upload" class="w-4 h-4"></i> Importa JSON
+                <input id="input-import-backup" type="file" accept=".json" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         BARRA DI NAVIGAZIONE INFERIORE (3 TAB)
+         ===================================================================== -->
+    <nav class="fixed bottom-0 inset-x-0 z-35 bg-white/95 backdrop-blur-lg border-t border-slate-200/90 nav-bar-height flex items-center justify-around px-2">
+      <button type="button" data-nav="map" class="bottom-nav-btn flex-1 flex flex-col items-center justify-center gap-1 py-1.5 text-slate-900 transition">
+        <i data-lucide="globe" class="w-5 h-5"></i>
+        <span class="text-[11px] font-bold">Mappa</span>
+      </button>
+      <button type="button" data-nav="list" class="bottom-nav-btn flex-1 flex flex-col items-center justify-center gap-1 py-1.5 text-slate-400 hover:text-slate-600 transition">
+        <i data-lucide="book-open" class="w-5 h-5"></i>
+        <span class="text-[11px] font-medium">Diario</span>
+      </button>
+      <button type="button" data-nav="stats" class="bottom-nav-btn flex-1 flex flex-col items-center justify-center gap-1 py-1.5 text-slate-400 hover:text-slate-600 transition">
+        <i data-lucide="award" class="w-5 h-5"></i>
+        <span class="text-[11px] font-medium">Statistiche</span>
+      </button>
+    </nav>
+
+    <!-- =====================================================================
+         MODALE AGGIUNGI / MODIFICA POSTO (COMPLETA)
+         ===================================================================== -->
+    <div id="place-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden animate-sheet">
+        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+          <h2 id="modal-heading" class="text-base font-bold text-slate-900">Salva Posto</h2>
+          <button id="btn-close-modal" type="button" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <form id="place-form" class="p-5 overflow-y-auto flex-1 flex flex-col gap-4 pb-safe">
+          <input type="hidden" id="field-id" />
+
+          <!-- Stato: Visitato vs Da visitare -->
+          <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
+            <button type="button" id="toggle-visited" class="py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-white text-emerald-700 shadow-xs transition">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i> Visitato
+            </button>
+            <button type="button" id="toggle-wishlist" class="py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-500 transition">
+              <i data-lucide="bookmark" class="w-4 h-4"></i> Da visitare
+            </button>
+          </div>
+
+          <!-- Nome del luogo & Città -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nome del luogo *</label>
+              <input
+                id="field-name"
+                type="text"
+                required
+                placeholder="Es. Museo del Louvre, Es Trenc..."
+                class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-slate-800"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Città / Località</label>
+              <input
+                id="field-city"
+                type="text"
+                placeholder="Es. Parigi, Palma di Maiorca..."
+                class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-slate-800"
+              />
+            </div>
+          </div>
+
+          <!-- 8 Categorie (Musei, Monumenti, Spiagge, Città, Natura, Panorami, Parchi, Hotel) -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Categoria</label>
+            <div id="modal-categories-grid" class="grid grid-cols-2 gap-2"></div>
+          </div>
+
+          <!-- Voto 1 - 5 stelle -->
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-xs font-semibold text-slate-700">Voto / Gradimento</label>
+              <button type="button" id="btn-reset-stars" class="text-[11px] text-slate-400 hover:text-slate-700">Azzera</button>
+            </div>
+            <div id="star-selector" class="flex items-center gap-1.5">
+              <button type="button" data-star="1" class="star-item p-1.5 rounded-lg hover:bg-amber-50 transition"><i data-lucide="star" class="w-6 h-6 text-slate-300"></i></button>
+              <button type="button" data-star="2" class="star-item p-1.5 rounded-lg hover:bg-amber-50 transition"><i data-lucide="star" class="w-6 h-6 text-slate-300"></i></button>
+              <button type="button" data-star="3" class="star-item p-1.5 rounded-lg hover:bg-amber-50 transition"><i data-lucide="star" class="w-6 h-6 text-slate-300"></i></button>
+              <button type="button" data-star="4" class="star-item p-1.5 rounded-lg hover:bg-amber-50 transition"><i data-lucide="star" class="w-6 h-6 text-slate-300"></i></button>
+              <button type="button" data-star="5" class="star-item p-1.5 rounded-lg hover:bg-amber-50 transition"><i data-lucide="star" class="w-6 h-6 text-slate-300"></i></button>
+              <span id="star-label" class="ml-2 text-xs font-medium text-slate-500">Nessun voto</span>
+            </div>
+          </div>
+
+          <!-- Stato & Continente -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Stato / Paese</label>
+              <input
+                id="field-country"
+                type="text"
+                list="countries-datalist"
+                placeholder="Es. Italia, Spagna..."
+                class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-slate-800"
+              />
+              <datalist id="countries-datalist"></datalist>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Continente</label>
+              <select id="field-continent" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-slate-800">
+                <option value="Europa">Europa</option>
+                <option value="Asia">Asia</option>
+                <option value="Africa">Africa</option>
+                <option value="Nord America">Nord America</option>
+                <option value="Sud America">Sud America</option>
+                <option value="Oceania">Oceania</option>
+                <option value="Antartide">Antartide</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Date (Dal - Al) -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label id="field-date-label" class="block text-xs font-semibold text-slate-700 mb-1">Data inizio</label>
+              <input
+                id="field-date"
+                type="date"
+                class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-slate-800"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Data fine (opz.)</label>
+              <input
+                id="field-date-end"
+                type="date"
+                class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-slate-800"
+              />
+            </div>
+          </div>
+
+          <!-- Nome Viaggio (per collegare le tappe sulla mappa) -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nome Viaggio / Itinerario (opzionale)</label>
+            <input
+              id="field-trip"
+              type="text"
+              list="trips-datalist"
+              placeholder="Es. Estate alle Baleari 2025 (collega le tappe sulla mappa)"
+              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-slate-800"
+            />
+            <datalist id="trips-datalist"></datalist>
+          </div>
+
+          <!-- Tag Compagnia / Stile di viaggio -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Stile & Compagnia</label>
+            <div id="modal-tags-wrap" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <!-- Mini-galleria Foto (fino a 4 foto) -->
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-xs font-semibold text-slate-700">Foto ricordo (max 4)</label>
+              <span id="photo-counter-label" class="text-[11px] text-slate-400">0 / 4</span>
+            </div>
+            <label id="label-add-photos" class="w-full py-2.5 px-3.5 bg-slate-50 hover:bg-slate-100 border border-dashed border-slate-300 rounded-xl text-xs font-medium text-slate-600 flex items-center justify-center gap-2 cursor-pointer transition">
+              <i data-lucide="camera" class="w-4 h-4 text-slate-500"></i>
+              <span>Aggiungi foto dalla galleria</span>
+              <input id="field-photos" type="file" accept="image/*" multiple class="hidden" />
+            </label>
+            <div id="photos-preview-grid" class="hidden grid-cols-4 gap-2 mt-2"></div>
+          </div>
+
+          <!-- Consiglio furbo / Promemoria -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Consiglio furbo / Promemoria</label>
+            <input
+              id="field-tip"
+              type="text"
+              placeholder="Es. Prenotare i biglietti online prima, andare al tramonto..."
+              class="w-full px-3.5 py-2.5 bg-amber-50/60 border border-amber-200/80 rounded-xl text-xs text-slate-800 focus:outline-none focus:bg-white"
+            />
+          </div>
+
+          <!-- Note / Ricordi -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Note & Ricordi personali</label>
+            <textarea
+              id="field-notes"
+              rows="2"
+              placeholder="Scrivi cosa ti è piaciuto di più..."
+              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-slate-800 resize-none"
+            ></textarea>
+          </div>
+
+          <!-- Coordinate nascoste -->
+          <input type="hidden" id="field-lat" />
+          <input type="hidden" id="field-lng" />
+          <input type="hidden" id="field-country-code" />
+
+          <!-- Azioni Form -->
+          <div class="flex items-center gap-2 pt-1">
+            <button id="btn-modal-delete" type="button" class="hidden py-3.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold rounded-2xl transition">
+              Elimina
+            </button>
+            <button type="submit" class="flex-1 py-3.5 bg-slate-800 hover:bg-slate-700 active:scale-[0.99] text-white text-sm font-bold rounded-2xl shadow-lg transition">
+              Salva nell'Atlante
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         MODALE CARTOLINA STATISTICHE CONDIVISIBILE
+         ===================================================================== -->
+    <div id="postcard-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-100 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-slate-900">La Tua Cartolina Viaggi</h3>
+          <button id="btn-close-postcard" type="button" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="rounded-2xl overflow-hidden border border-slate-200 bg-slate-50">
+          <img id="postcard-preview-img" src="" alt="Cartolina Statistiche" class="w-full h-auto block" />
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-download-postcard" type="button" class="flex-1 py-3 bg-slate-800 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5">
+            <i data-lucide="download" class="w-4 h-4"></i> Scarica Immagine
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         LIGHTBOX FOTO A SCHERMO INTERO
+         ===================================================================== -->
+    <div id="lightbox-modal" class="hidden fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4" onclick="this.classList.add('hidden')">
+      <img id="lightbox-img" src="" alt="Foto ingrandita" class="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl" />
+    </div>
+
+    <!-- =====================================================================
+         MODALE CONFERMA PERSONALIZZATA
+         ===================================================================== -->
+    <div id="confirm-dialog" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-100">
+        <h3 id="confirm-dialog-title" class="text-base font-bold text-slate-900 mb-1">Conferma</h3>
+        <p id="confirm-dialog-msg" class="text-xs text-slate-500 mb-4 leading-relaxed"></p>
+        <div class="flex items-center gap-2">
+          <button id="confirm-dialog-cancel" type="button" class="flex-1 py-2.5 bg-slate-100 text-slate-700 text-xs font-semibold rounded-xl hover:bg-slate-200 transition">Annulla</button>
+          <button id="confirm-dialog-ok" type="button" class="flex-1 py-2.5 bg-rose-600 text-white text-xs font-semibold rounded-xl hover:bg-rose-700 transition">Conferma</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         TOAST NOTIFICA
+         ===================================================================== -->
+    <div class="fixed top-safe inset-x-0 z-50 pointer-events-none flex justify-center mt-2">
+      <div id="toast-pill" class="hidden bg-slate-900/95 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-xl border border-white/10"></div>
+    </div>
+
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. COSTANTI: 8 CATEGORIE (CON MUSEI E MONUMENTI, SENZA RISTORANTI),
+     *    CONTINENTI CON NUMERO REALE DI STATI, 195 STATI DEL MONDO & TAG
+     * =========================================================================
+     */
+    const CATEGORIES = {
+      museum:   { id: 'museum',   label: 'Musei & Arte',         short: 'Musei',     color: '#8b7ec8', bg: '#f1effa', icon: 'palette' },
+      monument: { id: 'monument', label: 'Monumenti & Storia',   short: 'Monumenti', color: '#c97b63', bg: '#fbf0ec', icon: 'landmark' },
+      beach:    { id: 'beach',    label: 'Spiagge & Mare',       short: 'Spiagge',   color: '#5a9ec2', bg: '#ebf5fa', icon: 'umbrella' },
+      city:     { id: 'city',     label: 'Città & Borghi',       short: 'Città',     color: '#d47488', bg: '#fdf0f3', icon: 'building-2' },
+      nature:   { id: 'nature',   label: 'Natura & Montagna',    short: 'Natura',    color: '#679c7a', bg: '#edf6f0', icon: 'mountain' },
+      view:     { id: 'view',     label: 'Panorami & Tramonti',  short: 'Panorami',  color: '#d49a52', bg: '#fdf6eb', icon: 'sunset' },
+      park:     { id: 'park',     label: 'Parchi & Attrazioni',  short: 'Parchi',    color: '#5fa39c', bg: '#ecf6f5', icon: 'sparkles' },
+      hotel:    { id: 'hotel',    label: 'Hotel & Alloggi',      short: 'Hotel',     color: '#738296', bg: '#f0f3f7', icon: 'bed-double' }
+    };
+
+    const TRIP_TAGS = [
+      'Amiche', 'Famiglia', 'Coppia', 'Solo', 'Mare', 'Cultura', 'Weekend', 'On the road'
+    ];
+
+    // Conteggio ufficiale degli Stati riconosciuti per continente (totale = 195)
+    const CONTINENTS = [
+      { name: 'Europa',       emoji: '🇪🇺', totalCountries: 44 },
+      { name: 'Asia',         emoji: '🌏', totalCountries: 48 },
+      { name: 'Africa',       emoji: '🌍', totalCountries: 54 },
+      { name: 'Nord America', emoji: '🌎', totalCountries: 23 },
+      { name: 'Sud America',  emoji: '🏔️', totalCountries: 12 },
+      { name: 'Oceania',      emoji: '🏝️', totalCountries: 14 },
+      { name: 'Antartide',    emoji: '🧊', totalCountries: 1 }
+    ];
+
+    // Elenco esteso degli Stati del mondo con codice ISO-2, codice numerico ISO-N3 (per TopoJSON) e continente
+    const WORLD_COUNTRIES = [
+      // EUROPA (44)
+      { code: 'AL', num: '008', name: 'Albania', continent: 'Europa' },
+      { code: 'AD', num: '020', name: 'Andorra', continent: 'Europa' },
+      { code: 'AT', num: '040', name: 'Austria', continent: 'Europa' },
+      { code: 'BE', num: '056', name: 'Belgio', continent: 'Europa' },
+      { code: 'BY', num: '112', name: 'Bielorussia', continent: 'Europa' },
+      { code: 'BA', num: '070', name: 'Bosnia ed Erzegovina', continent: 'Europa' },
+      { code: 'BG', num: '100', name: 'Bulgaria', continent: 'Europa' },
+      { code: 'CY', num: '196', name: 'Cipro', continent: 'Europa' },
+      { code: 'VA', num: '336', name: 'Città del Vaticano', continent: 'Europa' },
+      { code: 'HR', num: '191', name: 'Croazia', continent: 'Europa' },
+      { code: 'DK', num: '208', name: 'Danimarca', continent: 'Europa' },
+      { code: 'EE', num: '233', name: 'Estonia', continent: 'Europa' },
+      { code: 'FI', num: '246', name: 'Finlandia', continent: 'Europa' },
+      { code: 'FR', num: '250', name: 'Francia', continent: 'Europa' },
+      { code: 'DE', num: '276', name: 'Germania', continent: 'Europa' },
+      { code: 'GR', num: '300', name: 'Grecia', continent: 'Europa' },
+      { code: 'IE', num: '372', name: 'Irlanda', continent: 'Europa' },
+      { code: 'IS', num: '352', name: 'Islanda', continent: 'Europa' },
+      { code: 'IT', num: '380', name: 'Italia', continent: 'Europa' },
+      { code: 'XK', num: '999', name: 'Kosovo', continent: 'Europa' },
+      { code: 'LV', num: '428', name: 'Lettonia', continent: 'Europa' },
+      { code: 'LI', num: '438', name: 'Liechtenstein', continent: 'Europa' },
+      { code: 'LT', num: '440', name: 'Lituania', continent: 'Europa' },
+      { code: 'LU', num: '442', name: 'Lussemburgo', continent: 'Europa' },
+      { code: 'MK', num: '807', name: 'Macedonia del Nord', continent: 'Europa' },
+      { code: 'MT', num: '470', name: 'Malta', continent: 'Europa' },
+      { code: 'MD', num: '498', name: 'Moldavia', continent: 'Europa' },
+      { code: 'MC', num: '492', name: 'Monaco', continent: 'Europa' },
+      { code: 'ME', num: '499', name: 'Montenegro', continent: 'Europa' },
+      { code: 'NO', num: '578', name: 'Norvegia', continent: 'Europa' },
+      { code: 'NL', num: '528', name: 'Paesi Bassi', continent: 'Europa' },
+      { code: 'PL', num: '616', name: 'Polonia', continent: 'Europa' },
+      { code: 'PT', num: '620', name: 'Portogallo', continent: 'Europa' },
+      { code: 'GB', num: '826', name: 'Regno Unito', continent: 'Europa' },
+      { code: 'CZ', num: '203', name: 'Repubblica Ceca', continent: 'Europa' },
+      { code: 'RO', num: '642', name: 'Romania', continent: 'Europa' },
+      { code: 'RU', num: '643', name: 'Russia', continent: 'Europa' },
+      { code: 'SM', num: '674', name: 'San Marino', continent: 'Europa' },
+      { code: 'RS', num: '688', name: 'Serbia', continent: 'Europa' },
+      { code: 'SK', num: '703', name: 'Slovacchia', continent: 'Europa' },
+      { code: 'SI', num: '705', name: 'Slovenia', continent: 'Europa' },
+      { code: 'ES', num: '724', name: 'Spagna', continent: 'Europa' },
+      { code: 'SE', num: '752', name: 'Svezia', continent: 'Europa' },
+      { code: 'CH', num: '756', name: 'Svizzera', continent: 'Europa' },
+      { code: 'UA', num: '804', name: 'Ucraina', continent: 'Europa' },
+      { code: 'HU', num: '348', name: 'Ungheria', continent: 'Europa' },
+
+      // ASIA (principali e turistici)
+      { code: 'SA', num: '682', name: 'Arabia Saudita', continent: 'Asia' },
+      { code: 'AM', num: '051', name: 'Armenia', continent: 'Asia' },
+      { code: 'AZ', num: '031', name: 'Azerbaigian', continent: 'Asia' },
+      { code: 'BH', num: '048', name: 'Bahrein', continent: 'Asia' },
+      { code: 'BD', num: '050', name: 'Bangladesh', continent: 'Asia' },
+      { code: 'BT', num: '064', name: 'Bhutan', continent: 'Asia' },
+      { code: 'MM', num: '104', name: 'Birmania (Myanmar)', continent: 'Asia' },
+      { code: 'BN', num: '096', name: 'Brunei', continent: 'Asia' },
+      { code: 'KH', num: '116', name: 'Cambogia', continent: 'Asia' },
+      { code: 'CN', num: '156', name: 'Cina', continent: 'Asia' },
+      { code: 'KP', num: '408', name: 'Corea del Nord', continent: 'Asia' },
+      { code: 'KR', num: '410', name: 'Corea del Sud', continent: 'Asia' },
+      { code: 'AE', num: '784', name: 'Emirati Arabi Uniti', continent: 'Asia' },
+      { code: 'PH', num: '608', name: 'Filippine', continent: 'Asia' },
+      { code: 'GE', num: '268', name: 'Georgia', continent: 'Asia' },
+      { code: 'JP', num: '392', name: 'Giappone', continent: 'Asia' },
+      { code: 'JO', num: '400', name: 'Giordania', continent: 'Asia' },
+      { code: 'IN', num: '356', name: 'India', continent: 'Asia' },
+      { code: 'ID', num: '360', name: 'Indonesia', continent: 'Asia' },
+      { code: 'IR', num: '364', name: 'Iran', continent: 'Asia' },
+      { code: 'IQ', num: '368', name: 'Iraq', continent: 'Asia' },
+      { code: 'IL', num: '376', name: 'Israele', continent: 'Asia' },
+      { code: 'KZ', num: '398', name: 'Kazakistan', continent: 'Asia' },
+      { code: 'KG', num: '417', name: 'Kirghizistan', continent: 'Asia' },
+      { code: 'KW', num: '414', name: 'Kuwait', continent: 'Asia' },
+      { code: 'LA', num: '418', name: 'Laos', continent: 'Asia' },
+      { code: 'LB', num: '422', name: 'Libano', continent: 'Asia' },
+      { code: 'MY', num: '458', name: 'Malesia', continent: 'Asia' },
+      { code: 'MV', num: '462', name: 'Maldive', continent: 'Asia' },
+      { code: 'MN', num: '496', name: 'Mongolia', continent: 'Asia' },
+      { code: 'NP', num: '524', name: 'Nepal', continent: 'Asia' },
+      { code: 'OM', num: '512', name: 'Oman', continent: 'Asia' },
+      { code: 'PK', num: '586', name: 'Pakistan', continent: 'Asia' },
+      { code: 'PS', num: '275', name: 'Palestina', continent: 'Asia' },
+      { code: 'QA', num: '634', name: 'Qatar', continent: 'Asia' },
+      { code: 'SG', num: '702', name: 'Singapore', continent: 'Asia' },
+      { code: 'SY', num: '760', name: 'Siria', continent: 'Asia' },
+      { code: 'LK', num: '144', name: 'Sri Lanka', continent: 'Asia' },
+      { code: 'TJ', num: '762', name: 'Tagikistan', continent: 'Asia' },
+      { code: 'TW', num: '158', name: 'Taiwan', continent: 'Asia' },
+      { code: 'TH', num: '764', name: 'Thailandia', continent: 'Asia' },
+      { code: 'TL', num: '626', name: 'Timor Est', continent: 'Asia' },
+      { code: 'TR', num: '792', name: 'Turchia', continent: 'Asia' },
+      { code: 'TM', num: '795', name: 'Turkmenistan', continent: 'Asia' },
+      { code: 'UZ', num: '860', name: 'Uzbekistan', continent: 'Asia' },
+      { code: 'VN', num: '704', name: 'Vietnam', continent: 'Asia' },
+      { code: 'YE', num: '887', name: 'Yemen', continent: 'Asia' },
+
+      // AFRICA
+      { code: 'DZ', num: '012', name: 'Algeria', continent: 'Africa' },
+      { code: 'AO', num: '024', name: 'Angola', continent: 'Africa' },
+      { code: 'BW', num: '072', name: 'Botswana', continent: 'Africa' },
+      { code: 'CV', num: '132', name: 'Capo Verde', continent: 'Africa' },
+      { code: 'CI', num: '384', name: 'Costa d’Avorio', continent: 'Africa' },
+      { code: 'EG', num: '818', name: 'Egitto', continent: 'Africa' },
+      { code: 'ET', num: '231', name: 'Etiopia', continent: 'Africa' },
+      { code: 'GH', num: '288', name: 'Ghana', continent: 'Africa' },
+      { code: 'KE', num: '404', name: 'Kenya', continent: 'Africa' },
+      { code: 'LY', num: '434', name: 'Libia', continent: 'Africa' },
+      { code: 'MG', num: '450', name: 'Madagascar', continent: 'Africa' },
+      { code: 'MA', num: '504', name: 'Marocco', continent: 'Africa' },
+      { code: 'MU', num: '480', name: 'Mauritius', continent: 'Africa' },
+      { code: 'MZ', num: '508', name: 'Mozambico', continent: 'Africa' },
+      { code: 'NA', num: '516', name: 'Namibia', continent: 'Africa' },
+      { code: 'NG', num: '566', name: 'Nigeria', continent: 'Africa' },
+      { code: 'RW', num: '646', name: 'Ruanda', continent: 'Africa' },
+      { code: 'SN', num: '686', name: 'Senegal', continent: 'Africa' },
+      { code: 'SC', num: '690', name: 'Seychelles', continent: 'Africa' },
+      { code: 'ZA', num: '710', name: 'Sudafrica', continent: 'Africa' },
+      { code: 'TZ', num: '834', name: 'Tanzania', continent: 'Africa' },
+      { code: 'TN', num: '788', name: 'Tunisia', continent: 'Africa' },
+      { code: 'UG', num: '800', name: 'Uganda', continent: 'Africa' },
+      { code: 'ZM', num: '894', name: 'Zambia', continent: 'Africa' },
+      { code: 'ZW', num: '716', name: 'Zimbabwe', continent: 'Africa' },
+
+      // NORD AMERICA
+      { code: 'AG', num: '028', name: 'Antigua e Barbuda', continent: 'Nord America' },
+      { code: 'BS', num: '044', name: 'Bahamas', continent: 'Nord America' },
+      { code: 'BB', num: '052', name: 'Barbados', continent: 'Nord America' },
+      { code: 'BZ', num: '084', name: 'Belize', continent: 'Nord America' },
+      { code: 'CA', num: '124', name: 'Canada', continent: 'Nord America' },
+      { code: 'CR', num: '188', name: 'Costa Rica', continent: 'Nord America' },
+      { code: 'CU', num: '192', name: 'Cuba', continent: 'Nord America' },
+      { code: 'SV', num: '222', name: 'El Salvador', continent: 'Nord America' },
+      { code: 'JM', num: '388', name: 'Giamaica', continent: 'Nord America' },
+      { code: 'GT', num: '320', name: 'Guatemala', continent: 'Nord America' },
+      { code: 'HT', num: '332', name: 'Haiti', continent: 'Nord America' },
+      { code: 'HN', num: '340', name: 'Honduras', continent: 'Nord America' },
+      { code: 'MX', num: '484', name: 'Messico', continent: 'Nord America' },
+      { code: 'NI', num: '558', name: 'Nicaragua', continent: 'Nord America' },
+      { code: 'PA', num: '591', name: 'Panama', continent: 'Nord America' },
+      { code: 'DO', num: '214', name: 'Repubblica Dominicana', continent: 'Nord America' },
+      { code: 'LC', num: '662', name: 'Saint Lucia', continent: 'Nord America' },
+      { code: 'US', num: '840', name: 'Stati Uniti', continent: 'Nord America' },
+      { code: 'TT', num: '780', name: 'Trinidad e Tobago', continent: 'Nord America' },
+
+      // SUD AMERICA
+      { code: 'AR', num: '032', name: 'Argentina', continent: 'Sud America' },
+      { code: 'BO', num: '068', name: 'Bolivia', continent: 'Sud America' },
+      { code: 'BR', num: '076', name: 'Brasile', continent: 'Sud America' },
+      { code: 'CL', num: '152', name: 'Cile', continent: 'Sud America' },
+      { code: 'CO', num: '170', name: 'Colombia', continent: 'Sud America' },
+      { code: 'EC', num: '218', name: 'Ecuador', continent: 'Sud America' },
+      { code: 'GY', num: '328', name: 'Guyana', continent: 'Sud America' },
+      { code: 'PY', num: '600', name: 'Paraguay', continent: 'Sud America' },
+      { code: 'PE', num: '604', name: 'Perù', continent: 'Sud America' },
+      { code: 'SR', num: '740', name: 'Suriname', continent: 'Sud America' },
+      { code: 'UY', num: '858', name: 'Uruguay', continent: 'Sud America' },
+      { code: 'VE', num: '862', name: 'Venezuela', continent: 'Sud America' },
+
+      // OCEANIA & ANTARTIDE
+      { code: 'AU', num: '036', name: 'Australia', continent: 'Oceania' },
+      { code: 'FJ', num: '242', name: 'Figi', continent: 'Oceania' },
+      { code: 'NZ', num: '554', name: 'Nuova Zelanda', continent: 'Oceania' },
+      { code: 'PW', num: '585', name: 'Palau', continent: 'Oceania' },
+      { code: 'PG', num: '598', name: 'Papua Nuova Guinea', continent: 'Oceania' },
+      { code: 'PF', num: '258', name: 'Polinesia Francese', continent: 'Oceania' },
+      { code: 'WS', num: '882', name: 'Samoa', continent: 'Oceania' },
+      { code: 'TO', num: '776', name: 'Tonga', continent: 'Oceania' },
+      { code: 'VU', num: '548', name: 'Vanuatu', continent: 'Oceania' },
+      { code: 'AQ', num: '010', name: 'Antartide', continent: 'Antartide' }
+    ];
+
+    // Dizionario interno di fallback (garantisce ricerca istantanea per località italiane/europee/isole)
+    const POPULAR_PLACES_FALLBACK = [
+      { name: 'Palma di Maiorca', city: 'Palma di Maiorca', region: 'Isole Baleari', country: 'Spagna', code: 'ES', continent: 'Europa', lat: 39.5696, lng: 2.6502, aliases: ['palma', 'palma de mallorca', 'maiorca', 'mallorca'] },
+      { name: 'Spiaggia di Es Trenc', city: 'Campos', region: 'Maiorca, Baleari', country: 'Spagna', code: 'ES', continent: 'Europa', lat: 39.3497, lng: 2.9817, aliases: ['es trenc', 'maiorca'] },
+      { name: 'Cattedrale di Palma (La Seu)', city: 'Palma di Maiorca', region: 'Isole Baleari', country: 'Spagna', code: 'ES', continent: 'Europa', lat: 39.5675, lng: 2.6483, aliases: ['la seu', 'cattedrale palma'] },
+      { name: 'Ibiza', city: 'Ibiza', region: 'Isole Baleari', country: 'Spagna', code: 'ES', continent: 'Europa', lat: 38.9067, lng: 1.4206, aliases: ['eivissa', 'baleari'] },
+      { name: 'Formentera', city: 'Formentera', region: 'Isole Baleari', country: 'Spagna', code: 'ES', continent: 'Europa', lat: 38.7055, lng: 1.4404, aliases: ['baleari'] },
+      { name: 'Minorca', city: 'Mahón', region: 'Isole Baleari', country: 'Spagna', code: 'ES', continent: 'Europa', lat: 39.9496, lng: 4.1108, aliases: ['menorca', 'baleari'] },
+      { name: 'Barcellona', city: 'Barcellona', region: 'Catalogna', country: 'Spagna', code: 'ES', continent: 'Europa', lat: 41.3874, lng: 2.1686, aliases: ['barcelona', 'sagrada familia'] },
+      { name: 'Museo del Prado', city: 'Madrid', region: 'Comunità di Madrid', country: 'Spagna', code: 'ES', continent: 'Europa', lat: 40.4138, lng: -3.6921, aliases: ['prado', 'madrid'] },
+      { name: 'Tenerife', city: 'Santa Cruz de Tenerife', region: 'Isole Canarie', country: 'Spagna', code: 'ES', continent: 'Africa', lat: 28.2916, lng: -16.6291, aliases: ['canarie'] },
+      { name: 'Museo del Louvre', city: 'Parigi', region: 'Île-de-France', country: 'Francia', code: 'FR', continent: 'Europa', lat: 48.8606, lng: 2.3376, aliases: ['louvre', 'parigi', 'paris'] },
+      { name: 'Torre Eiffel', city: 'Parigi', region: 'Île-de-France', country: 'Francia', code: 'FR', continent: 'Europa', lat: 48.8584, lng: 2.2945, aliases: ['eiffel', 'parigi'] },
+      { name: 'Colosseo', city: 'Roma', region: 'Lazio', country: 'Italia', code: 'IT', continent: 'Europa', lat: 41.8902, lng: 12.4922, aliases: ['roma', 'rome'] },
+      { name: 'Musei Vaticani', city: 'Città del Vaticano', region: 'Lazio', country: 'Città del Vaticano', code: 'VA', continent: 'Europa', lat: 41.9065, lng: 12.4536, aliases: ['vaticano', 'cappella sistina'] },
+      { name: 'Galleria degli Uffizi', city: 'Firenze', region: 'Toscana', country: 'Italia', code: 'IT', continent: 'Europa', lat: 43.7678, lng: 11.2553, aliases: ['uffizi', 'firenze'] },
+      { name: 'Duomo di Milano', city: 'Milano', region: 'Lombardia', country: 'Italia', code: 'IT', continent: 'Europa', lat: 45.4641, lng: 9.1919, aliases: ['milano'] },
+      { name: 'Sardegna (Costa Smeralda)', city: 'Arzachena', region: 'Sardegna', country: 'Italia', code: 'IT', continent: 'Europa', lat: 41.1322, lng: 9.5358, aliases: ['sardegna', 'porto cervo'] },
+      { name: 'Taormina', city: 'Taormina', region: 'Sicilia', country: 'Italia', code: 'IT', continent: 'Europa', lat: 37.8516, lng: 15.2853, aliases: ['sicilia'] },
+      { name: 'British Museum', city: 'Londra', region: 'Inghilterra', country: 'Regno Unito', code: 'GB', continent: 'Europa', lat: 51.5194, lng: -0.1270, aliases: ['londra', 'london'] },
+      { name: 'Santorini (Oia)', city: 'Oia', region: 'Cicladi', country: 'Grecia', code: 'GR', continent: 'Europa', lat: 36.4618, lng: 25.3753, aliases: ['santorini', 'grecia'] },
+      { name: 'Acropoli di Atene', city: 'Atene', region: 'Attica', country: 'Grecia', code: 'GR', continent: 'Europa', lat: 37.9715, lng: 23.7257, aliases: ['atene', 'partenone'] },
+      { name: 'New York (Central Park)', city: 'New York', region: 'New York', country: 'Stati Uniti', code: 'US', continent: 'Nord America', lat: 40.7812, lng: -73.9665, aliases: ['nyc', 'manhattan'] },
+      { code: 'JP', name: 'Tokyo (Shibuya)', city: 'Tokyo', region: 'Kanto', country: 'Giappone', continent: 'Asia', lat: 35.6595, lng: 139.7004, aliases: ['tokio', 'shibuya'] },
+      { code: 'MV', name: 'Maldive (Atollo di Malé)', city: 'Malé', region: 'Kaafu', country: 'Maldive', continent: 'Asia', lat: 4.1755, lng: 73.5093, aliases: ['maldives'] },
+      { code: 'EG', name: 'Piramidi di Giza', city: 'Il Cairo', region: 'Giza', country: 'Egitto', continent: 'Africa', lat: 29.9792, lng: 31.1342, aliases: ['egitto', 'cairo'] }
+    ];
+
+    // Poligoni vettoriali interni di fallback (inclusi continenti e isole principali)
+    const FALLBACK_LANDMASS_POLYGONS = [
+      { code: 'US', poly: [[-168,66],[-140,70],[-110,74],[-82,70],[-65,60],[-55,48],[-67,44],[-75,38],[-81,25],[-90,21],[-97,26],[-105,20],[-84,9],[-79,9],[-87,13],[-93,15],[-110,24],[-117,33],[-124,42],[-130,54],[-152,60],[-168,66]] },
+      { code: 'GL', poly: [[-58,76],[-42,83],[-20,81],[-18,70],[-35,65],[-44,60],[-52,65],[-58,76]] },
+      { code: 'BR', poly: [[-78,10],[-62,10],[-50,1],[-35,-6],[-38,-15],[-42,-23],[-53,-33],[-65,-45],[-68,-55],[-74,-53],[-72,-38],[-71,-18],[-81,-5],[-78,10]] },
+      { code: 'EU', poly: [[-9,37],[-9,43],[-2,48],[2,51],[8,54],[10,58],[5,61],[15,68],[28,71],[42,67],[58,68],[60,52],[45,45],[30,45],[26,41],[23,37],[16,38],[14,41],[9,44],[4,43],[-1,36],[-9,37]] },
+      { code: 'GB', poly: [[-6,50],[1,51],[0,54],[-3,58],[-6,57],[-5,52],[-6,50]] },
+      { code: 'IE', poly: [[-10,52],[-6,52],[-6,55],[-9,54],[-10,52]] },
+      { code: 'IT', poly: [[8.2,39.0],[9.7,39.0],[9.7,41.2],[8.2,41.2],[8.2,39.0]] },
+      { code: 'IT', poly: [[12.4,37.0],[15.6,37.0],[15.6,38.3],[12.4,38.3],[12.4,37.0]] },
+      { code: 'ES', poly: [[2.3,39.3],[3.5,39.3],[3.5,40.0],[2.3,40.0],[2.3,39.3]] },
+      { code: 'AF', poly: [[-17,15],[-13,28],[-6,36],[10,37],[25,32],[33,31],[43,12],[51,11],[41,-2],[40,-15],[35,-25],[28,-33],[18,-35],[14,-22],[12,-6],[9,4],[2,6],[-8,5],[-17,15]] },
+      { code: 'MG', poly: [[44,-25],[47,-25],[50,-13],[49,-12],[44,-18],[44,-25]] },
+      { code: 'AS', poly: [[27,41],[42,42],[55,38],[60,52],[60,68],[95,76],[140,73],[175,66],[162,55],[142,52],[135,35],[122,40],[121,24],[109,20],[103,2],[98,16],[88,22],[80,8],[72,20],[62,25],[50,30],[56,24],[52,15],[43,13],[36,36],[27,41]] },
+      { code: 'JP', poly: [[130,31],[136,34],[141,38],[145,44],[140,42],[136,36],[130,33],[130,31]] },
+      { code: 'ID', poly: [[96,5],[105,-6],[115,-8],[120,-8],[118,2],[110,1],[102,0],[96,5]] },
+      { code: 'AU', poly: [[114,-22],[130,-12],[142,-11],[153,-28],[150,-37],[138,-35],[129,-32],[115,-34],[114,-22]] },
+      { code: 'NZ', poly: [[167,-46],[174,-41],[178,-37],[173,-35],[171,-43],[167,-46]] },
+      { code: 'AQ', poly: [[-180,-72],[-120,-74],[-60,-65],[0,-70],[60,-68],[120,-67],[180,-72],[180,-90],[-180,-90],[-180,-72]] }
+    ];
+
+    const SAMPLE_PLACES = [
+      {
+        id: 'sample-1',
+        name: 'Cattedrale di Palma (La Seu)',
+        city: 'Palma di Maiorca',
+        status: 'visited',
+        category: 'monument',
+        rating: 5,
+        date: '2025-07-14',
+        dateEnd: '2025-07-18',
+        country: 'Spagna',
+        countryCode: 'ES',
+        continent: 'Europa',
+        lat: 39.5675,
+        lng: 2.6483,
+        tripName: 'Estate alle Baleari',
+        tags: ['Amiche', 'Mare', 'Cultura'],
+        tip: 'Comprare il biglietto online per salire anche sulle terrazze panoramiche.',
+        notes: 'Rosone spettacolare sul mare di Palma.',
+        photos: []
+      },
+      {
+        id: 'sample-2',
+        name: 'Spiaggia di Es Trenc',
+        city: 'Campos',
+        status: 'visited',
+        category: 'beach',
+        rating: 5,
+        date: '2025-07-16',
+        dateEnd: '',
+        country: 'Spagna',
+        countryCode: 'ES',
+        continent: 'Europa',
+        lat: 39.3497,
+        lng: 2.9817,
+        tripName: 'Estate alle Baleari',
+        tags: ['Amiche', 'Mare'],
+        tip: 'Arrivare prima delle 9:30 per trovare parcheggio comodo vicino alle dune.',
+        notes: 'Sabbia bianca e acqua trasparente.',
+        photos: []
+      },
+      {
+        id: 'sample-3',
+        name: 'Galleria degli Uffizi',
+        city: 'Firenze',
+        status: 'visited',
+        category: 'museum',
+        rating: 5,
+        date: '2025-04-12',
+        dateEnd: '',
+        country: 'Italia',
+        countryCode: 'IT',
+        continent: 'Europa',
+        lat: 43.7678,
+        lng: 11.2553,
+        tripName: 'Weekend in Toscana',
+        tags: ['Weekend', 'Cultura'],
+        tip: 'Prenotare la fascia oraria del mattino presto.',
+        notes: 'La Nascita di Venere dal vivo lascia senza fiato.',
+        photos: []
+      },
+      {
+        id: 'sample-4',
+        name: 'Museo del Louvre',
+        city: 'Parigi',
+        status: 'wishlist',
+        category: 'museum',
+        rating: 0,
+        date: '2026-10-10',
+        dateEnd: '',
+        country: 'Francia',
+        countryCode: 'FR',
+        continent: 'Europa',
+        lat: 48.8606,
+        lng: 2.3376,
+        tripName: '',
+        tags: ['Cultura', 'Weekend'],
+        tip: 'Entrare dall’ingresso Carrousel du Louvre per evitare la fila alla piramide.',
+        notes: 'Tappa obbligata per il prossimo viaggio a Parigi.',
+        photos: []
+      }
+    ];
+
+    const STORAGE_KEY = 'atlante_personale_3d_v1';
+    const BANNER_DISMISSED_KEY = 'atlante_banner_dismissed_v1';
+    const HOME_BASE_KEY = 'atlante_home_base_v1';
+
+    /**
+     * =========================================================================
+     * 2. STATO GLOBALE DELL'APPLICAZIONE
+     * =========================================================================
+     */
+    const state = {
+      places: [],
+      activeTab: 'map',          // 'map' | 'list' | 'stats'
+      viewMode: 'globe',         // 'globe' | 'street' | 'satellite'
+      satelliteLabels: true,
+      filterStatus: 'all',       // 'all' | 'visited' | 'wishlist'
+      filterCategory: 'all',     // 'all' | categoryId
+      filterOnly5Stars: false,
+      selectedPlaceId: null,
+      passportTab: 'visited',    // 'visited' | 'wishlist' | 'unvisited'
+      homeBase: '45.4642,9.1900',
+      formStatus: 'visited',
+      formCategory: 'museum',
+      formRating: 0,
+      formTags: [],
+      formPhotos: []
+    };
+
+    let cachedTopoWorldData = null;
+
+    function loadState() {
+      try {
+        const savedBase = localStorage.getItem(HOME_BASE_KEY);
+        if (savedBase) state.homeBase = savedBase;
+
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          state.places = JSON.parse(raw).map(normalizePlaceSchema);
+        } else {
+          // Migra eventuali dati salvati nella versione precedente se presenti
+          const legacyRaw = localStorage.getItem('mappamondo_personale_v3');
+          if (legacyRaw) {
+            state.places = JSON.parse(legacyRaw).map(normalizePlaceSchema);
+            saveState();
+          } else {
+            state.places = SAMPLE_PLACES.map(normalizePlaceSchema);
+            saveState();
+            if (!localStorage.getItem(BANNER_DISMISSED_KEY)) {
+              document.getElementById('sample-banner').classList.remove('hidden');
+            }
+          }
+        }
+      } catch (e) {
+        state.places = SAMPLE_PLACES.map(normalizePlaceSchema);
+      }
+    }
+
+    function normalizePlaceSchema(p) {
+      const catMap = { food: 'museum', heart: 'view' };
+      const photos = Array.isArray(p.photos) ? p.photos : (p.photo ? [p.photo] : []);
+      return {
+        id: p.id || 'pin-' + Date.now() + Math.random(),
+        name: p.name || 'Nuovo luogo',
+        city: p.city || '',
+        status: p.status === 'wishlist' ? 'wishlist' : 'visited',
+        category: CATEGORIES[p.category] ? p.category : (catMap[p.category] || 'city'),
+        rating: Number(p.rating) || 0,
+        date: p.date || '',
+        dateEnd: p.dateEnd || '',
+        country: p.country || 'Italia',
+        countryCode: (p.countryCode || '').toUpperCase(),
+        continent: p.continent || 'Europa',
+        lat: Number(p.lat) || 41.9,
+        lng: Number(p.lng) || 12.5,
+        tripName: p.tripName || '',
+        tags: Array.isArray(p.tags) ? p.tags : [],
+        tip: p.tip || '',
+        notes: p.notes || '',
+        photos: photos.slice(0, 4)
+      };
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.places));
+      } catch (e) {
+        showToast('Memoria quasi piena: rimuovi qualche foto pesante.');
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 3. GLOBO 3D A COLORI TENUI/PASTELLO + EFFETTO GRATTAMONDO + ITINERARI 3D
+     * =========================================================================
+     */
+    let scene, camera, renderer, earthMesh, atmosphereMesh, starsPoints;
+    let pinsGroup3D, routesGroup3D;
+    let pinMeshes3D = [];
+
+    let globeRotX = 0.52;
+    let globeRotY = -1.72;
+    let targetRotX = globeRotX;
+    let targetRotY = globeRotY;
+    let velX = 0;
+    let velY = 0;
+    let cameraDist = 2.75;
+    let targetCameraDist = 2.75;
+
+    let isDragging = false;
+    let dragMoved = false;
+    let prevPointerX = 0;
+    let prevPointerY = 0;
+    let initialPinchDist = null;
+    let initialPinchCamDist = 2.75;
+
+    const EARTH_RADIUS = 1.0;
+
+    function latLngToVector3(lat, lng, radius = EARTH_RADIUS) {
+      const phi = (90 - lat) * (Math.PI / 180);
+      const theta = (lng + 180) * (Math.PI / 180);
+      const x = -radius * Math.sin(phi) * Math.cos(theta);
+      const y = radius * Math.cos(phi);
+      const z = radius * Math.sin(phi) * Math.sin(theta);
+      return new THREE.Vector3(x, y, z);
+    }
+
+    function vector3ToLatLng(vec) {
+      const normalized = vec.clone().normalize();
+      const lat = 90 - Math.acos(Math.max(-1, Math.min(1, normalized.y))) * (180 / Math.PI);
+      const theta = Math.atan2(normalized.z, -normalized.x);
+      let lng = (theta * (180 / Math.PI)) - 180;
+      while (lng < -180) lng += 360;
+      while (lng > 180) lng -= 360;
+      return { lat, lng };
+    }
+
+    /**
+     * Genera la texture del Globo 3D con palette TENUE, naturale e rilassante:
+     * - Oceani azzurro-ardesia morbido (#8fb3c9 -> #7da4bd) con alone costiero turchese pallido (#b2d4de)
+     * - Terre emerse verde salvia tenue (#9eb99a), sabbia delicata (#d8cbb1), ghiaccio avorio (#eef2f4)
+     * - Effetto Grattamondo:
+     *   - Stati visitati evidenziati in verde salvia/smeraldo tenue (#6ca680)
+     *   - Stati con soli posti "Da visitare" evidenziati in ambra/albicocca tenue (#e0ba7b)
+     */
+    function createSoftPastelEarthTexture(topoWorldData = null) {
+      const width = 2048;
+      const height = 1024;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      // Calcola set di codici ISO numerici e ISO-2 degli Stati visitati e in wishlist
+      const visitedCodes = new Set();
+      const visitedNums = new Set();
+      const wishlistCodes = new Set();
+      const wishlistNums = new Set();
+
+      state.places.forEach(p => {
+        const meta = WORLD_COUNTRIES.find(
+          c => (p.countryCode && c.code === p.countryCode.toUpperCase()) ||
+               c.name.toLowerCase() === (p.country || '').toLowerCase()
+        );
+        if (p.status === 'visited') {
+          if (meta) {
+            visitedCodes.add(meta.code);
+            visitedNums.add(meta.num);
+          }
+        } else {
+          if (meta) {
+            wishlistCodes.add(meta.code);
+            wishlistNums.add(meta.num);
+          }
+        }
+      });
+
+      // 1. Oceani azzurro-ardesia morbido e riposante
+      const oceanGrad = ctx.createLinearGradient(0, 0, 0, height);
+      oceanGrad.addColorStop(0.0, '#7c9eb5');
+      oceanGrad.addColorStop(0.3, '#8fb3c9');
+      oceanGrad.addColorStop(0.5, '#97bbd0');
+      oceanGrad.addColorStop(0.7, '#8fb3c9');
+      oceanGrad.addColorStop(1.0, '#7c9eb5');
+      ctx.fillStyle = oceanGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // 2. Reticolo geografico appena accennato
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 1;
+      for (let lat = -75; lat <= 75; lat += 15) {
+        const y = ((90 - lat) / 180) * height;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+      for (let lng = -180; lng <= 180; lng += 15) {
+        const x = ((lng + 180) / 360) * width;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+      }
+
+      const projectX = (lng) => ((lng + 180) / 360) * width;
+      const projectY = (lat) => ((90 - lat) / 180) * height;
+
+      const getSoftLandColor = (avgLat, avgLng, isoNum = null, isoCode = null) => {
+        // Effetto Grattamondo: Stato visitato -> Verde bosco tenue / salvia intenso
+        if ((isoNum && visitedNums.has(String(isoNum).padStart(3, '0'))) || (isoCode && visitedCodes.has(isoCode))) {
+          return '#6ca680';
+        }
+        // Effetto Grattamondo: Stato solo in Wishlist -> Ambra pastello tenue
+        if ((isoNum && wishlistNums.has(String(isoNum).padStart(3, '0'))) || (isoCode && wishlistCodes.has(isoCode))) {
+          return '#e0ba7b';
+        }
+        // Poli e Groenlandia -> Bianco avorio morbido
+        if (avgLat < -60 || avgLat > 71 || (avgLat > 60 && avgLng > -58 && avgLng < -15)) {
+          return '#eef2f5';
+        }
+        // Fasce desertiche -> Sabbia / tortora chiaro
+        const isSaharaArabia = avgLat >= 14 && avgLat <= 32 && avgLng >= -16 && avgLng <= 58;
+        const isAustraliaDesert = avgLat >= -30 && avgLat <= -18 && avgLng >= 115 && avgLng <= 142;
+        const isCentralAsiaDesert = avgLat >= 36 && avgLat <= 46 && avgLng >= 55 && avgLng <= 105;
+        const isNamibKalahari = avgLat >= -28 && avgLat <= -18 && avgLng >= 14 && avgLng <= 26;
+        if (isSaharaArabia || isAustraliaDesert || isCentralAsiaDesert || isNamibKalahari) {
+          return '#dcd0b8';
+        }
+        // Fascia tropicale -> Verde salvia morbido
+        if (Math.abs(avgLat) < 16) {
+          return '#97b896';
+        }
+        // Zone temperate -> Verde salvia chiaro naturale
+        if (Math.abs(avgLat) < 52) {
+          return '#a6c1a2';
+        }
+        // Zone boreali -> Verde muschio tenue
+        return '#9ab49e';
+      };
+
+      const traceRings = (rings) => {
+        let sumLat = 0, sumLng = 0, count = 0;
+        rings.forEach(ring => {
+          ring.forEach((coord, idx) => {
+            const lng = coord[0];
+            const lat = coord[1];
+            sumLng += lng;
+            sumLat += lat;
+            count++;
+            const x = projectX(lng);
+            const y = projectY(lat);
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.closePath();
+        });
+        return count > 0 ? { avgLat: sumLat / count, avgLng: sumLng / count } : { avgLat: 0, avgLng: 0 };
+      };
+
+      if (topoWorldData && typeof topojson !== 'undefined') {
+        const countries = topojson.feature(topoWorldData, topoWorldData.objects.countries);
+
+        // Alone costiero turchese pallido delicato
+        ctx.save();
+        ctx.strokeStyle = '#b4d5df';
+        ctx.lineWidth = 5.5;
+        ctx.lineJoin = 'round';
+        countries.features.forEach(feat => {
+          if (!feat.geometry) return;
+          ctx.beginPath();
+          if (feat.geometry.type === 'Polygon') traceRings(feat.geometry.coordinates);
+          else if (feat.geometry.type === 'MultiPolygon') feat.geometry.coordinates.forEach(p => traceRings(p));
+          ctx.stroke();
+        });
+        ctx.restore();
+
+        // Terre emerse + confini sottili e discreti
+        countries.features.forEach(feat => {
+          if (!feat.geometry) return;
+          ctx.beginPath();
+          let center = { avgLat: 0, avgLng: 0 };
+          if (feat.geometry.type === 'Polygon') {
+            center = traceRings(feat.geometry.coordinates);
+          } else if (feat.geometry.type === 'MultiPolygon') {
+            feat.geometry.coordinates.forEach(p => { center = traceRings(p); });
+          }
+          ctx.fillStyle = getSoftLandColor(center.avgLat, center.avgLng, feat.id, null);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+          ctx.lineWidth = 1.0;
+          ctx.stroke();
+        });
+      } else {
+        ctx.save();
+        ctx.strokeStyle = '#b4d5df';
+        ctx.lineWidth = 6;
+        ctx.lineJoin = 'round';
+        FALLBACK_LANDMASS_POLYGONS.forEach(item => {
+          ctx.beginPath();
+          traceRings([item.poly]);
+          ctx.stroke();
+        });
+        ctx.restore();
+
+        FALLBACK_LANDMASS_POLYGONS.forEach(item => {
+          ctx.beginPath();
+          const center = traceRings([item.poly]);
+          ctx.fillStyle = getSoftLandColor(center.avgLat, center.avgLng, null, item.code);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        });
+      }
+
+      // Calotte polari sfumate bianco avorio
+      const northIce = ctx.createLinearGradient(0, 0, 0, height * 0.11);
+      northIce.addColorStop(0, 'rgba(241, 245, 249, 0.94)');
+      northIce.addColorStop(1, 'rgba(241, 245, 249, 0)');
+      ctx.fillStyle = northIce;
+      ctx.fillRect(0, 0, width, height * 0.11);
+
+      const southIce = ctx.createLinearGradient(0, height * 0.86, 0, height);
+      southIce.addColorStop(0, 'rgba(241, 245, 249, 0)');
+      southIce.addColorStop(1, 'rgba(241, 245, 249, 0.96)');
+      ctx.fillStyle = southIce;
+      ctx.fillRect(0, height * 0.86, width, height * 0.14);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.needsUpdate = true;
+      return texture;
+    }
+
+    function updateGlobeTexture() {
+      if (!earthMesh) return;
+      const oldMap = earthMesh.material.map;
+      earthMesh.material.map = createSoftPastelEarthTexture(cachedTopoWorldData);
+      earthMesh.material.needsUpdate = true;
+      if (oldMap) oldMap.dispose();
+    }
+
+    function initThreeGlobe() {
+      const container = document.getElementById('globe-container');
+      const canvas = document.getElementById('globe-canvas');
+
+      scene = new THREE.Scene();
+
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+
+      camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+      camera.position.set(0, 0, cameraDist);
+
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h);
+      renderer.setClearColor(0x162133, 1);
+
+      // Illuminazione morbida e uniforme su tutto il globo
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.96);
+      scene.add(ambientLight);
+
+      const hemiLight = new THREE.HemisphereLight(0xf1f5f9, 0x475569, 0.35);
+      scene.add(hemiLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.28);
+      dirLight.position.set(4, 3, 5);
+      scene.add(dirLight);
+
+      const geometry = new THREE.SphereGeometry(EARTH_RADIUS, 64, 64);
+      const material = new THREE.MeshPhongMaterial({
+        map: createSoftPastelEarthTexture(null),
+        shininess: 10,
+        specular: new THREE.Color(0x94a3b8)
+      });
+      earthMesh = new THREE.Mesh(geometry, material);
+      earthMesh.rotation.set(globeRotX, globeRotY, 0);
+      scene.add(earthMesh);
+
+      pinsGroup3D = new THREE.Group();
+      earthMesh.add(pinsGroup3D);
+
+      routesGroup3D = new THREE.Group();
+      earthMesh.add(routesGroup3D);
+
+      // Atmosfera morbida azzurro pallido
+      const atmoGeo = new THREE.SphereGeometry(EARTH_RADIUS * 1.028, 64, 64);
+      const atmoMat = new THREE.MeshBasicMaterial({
+        color: 0x93c5fd,
+        transparent: true,
+        opacity: 0.11,
+        side: THREE.BackSide
+      });
+      atmosphereMesh = new THREE.Mesh(atmoGeo, atmoMat);
+      scene.add(atmosphereMesh);
+
+      // Stelle discrete sullo sfondo
+      const starGeo = new THREE.BufferGeometry();
+      const starCount = 700;
+      const starPositions = new Float32Array(starCount * 3);
+      for (let i = 0; i < starCount * 3; i += 3) {
+        const r = 18 + Math.random() * 25;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        starPositions[i] = r * Math.sin(phi) * Math.cos(theta);
+        starPositions[i + 1] = r * Math.cos(phi);
+        starPositions[i + 2] = r * Math.sin(phi) * Math.sin(theta);
+      }
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+      const starMat = new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.07, transparent: true, opacity: 0.55 });
+      starsPoints = new THREE.Points(starGeo, starMat);
+      scene.add(starsPoints);
+
+      // Caricamento confini reali TopoJSON
+      fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
+        .then(res => res.json())
+        .then(worldData => {
+          cachedTopoWorldData = worldData;
+          updateGlobeTexture();
+        })
+        .catch(() => {});
+
+      const handleResize = () => {
+        const nw = container.clientWidth || window.innerWidth;
+        const nh = container.clientHeight || window.innerHeight;
+        if (nw > 0 && nh > 0) {
+          camera.aspect = nw / nh;
+          camera.updateProjectionMatrix();
+          renderer.setSize(nw, nh);
+        }
+      };
+
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(handleResize);
+        ro.observe(container);
+      }
+      window.addEventListener('resize', handleResize);
+
+      setupGlobeInteractions(canvas);
+      rebuildGlobe3DPins();
+      animateGlobe();
+    }
+
+    /**
+     * Ricostruisce le puntine 3D e le linee curve di itinerario sul Globo 3D
+     */
+    function rebuildGlobe3DPins() {
+      if (!pinsGroup3D || !routesGroup3D) return;
+      while (pinsGroup3D.children.length > 0) pinsGroup3D.remove(pinsGroup3D.children[0]);
+      while (routesGroup3D.children.length > 0) routesGroup3D.remove(routesGroup3D.children[0]);
+      pinMeshes3D = [];
+
+      const visiblePlaces = getFilteredPlaces();
+
+      // 1. Puntine 3D
+      visiblePlaces.forEach(place => {
+        const cat = CATEGORIES[place.category] || CATEGORIES.city;
+        const isVisited = place.status === 'visited';
+        const colorHex = new THREE.Color(cat.color);
+
+        const pinContainer = new THREE.Group();
+        const pos = latLngToVector3(place.lat, place.lng, EARTH_RADIUS);
+        pinContainer.position.copy(pos);
+
+        const normal = pos.clone().normalize();
+        pinContainer.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+
+        const stemGeo = new THREE.CylinderGeometry(0.0038, 0.002, 0.04, 8);
+        const stemMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const stemMesh = new THREE.Mesh(stemGeo, stemMat);
+        stemMesh.position.y = 0.02;
+        pinContainer.add(stemMesh);
+
+        const hitGeo = new THREE.SphereGeometry(0.042, 12, 12);
+        const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+        const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+        hitMesh.position.y = 0.04;
+        hitMesh.userData = { placeId: place.id };
+        pinContainer.add(hitMesh);
+        pinMeshes3D.push(hitMesh);
+
+        if (isVisited) {
+          const headGeo = new THREE.SphereGeometry(0.021, 16, 16);
+          const headMat = new THREE.MeshPhongMaterial({
+            color: colorHex,
+            emissive: colorHex,
+            emissiveIntensity: 0.25,
+            shininess: 40
+          });
+          const headMesh = new THREE.Mesh(headGeo, headMat);
+          headMesh.position.y = 0.045;
+          pinContainer.add(headMesh);
+
+          const ringGeo = new THREE.RingGeometry(0.011, 0.021, 20);
+          const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+          const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+          ringMesh.rotation.x = -Math.PI / 2;
+          ringMesh.position.y = 0.002;
+          pinContainer.add(ringMesh);
+        } else {
+          const torusGeo = new THREE.TorusGeometry(0.018, 0.0055, 12, 24);
+          const torusMat = new THREE.MeshPhongMaterial({
+            color: colorHex,
+            emissive: colorHex,
+            emissiveIntensity: 0.3
+          });
+          const torusMesh = new THREE.Mesh(torusGeo, torusMat);
+          torusMesh.position.y = 0.045;
+          pinContainer.add(torusMesh);
+        }
+
+        pinsGroup3D.add(pinContainer);
+      });
+
+      // 2. Linee curve di itinerario per tappe con lo stesso "Nome Viaggio"
+      const tripsMap = new Map();
+      visiblePlaces.forEach(p => {
+        const t = (p.tripName || '').trim();
+        if (!t) return;
+        const arr = tripsMap.get(t) || [];
+        arr.push(p);
+        tripsMap.set(t, arr);
+      });
+
+      tripsMap.forEach(stops => {
+        if (stops.length < 2) return;
+        const sorted = [...stops].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+        for (let i = 0; i < sorted.length - 1; i++) {
+          const p1 = latLngToVector3(sorted[i].lat, sorted[i].lng, EARTH_RADIUS + 0.004);
+          const p2 = latLngToVector3(sorted[i + 1].lat, sorted[i + 1].lng, EARTH_RADIUS + 0.004);
+          const dist = p1.distanceTo(p2);
+          if (dist < 0.002) continue;
+
+          const mid = p1.clone().add(p2).multiplyScalar(0.5).normalize().multiplyScalar(EARTH_RADIUS + 0.02 + dist * 0.16);
+          const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+          const pts = curve.getPoints(32);
+          const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+          const lineMat = new THREE.LineDashedMaterial({
+            color: 0xffffff,
+            dashSize: 0.025,
+            gapSize: 0.015,
+            transparent: true,
+            opacity: 0.85
+          });
+          const line = new THREE.Line(lineGeo, lineMat);
+          line.computeLineDistances();
+          routesGroup3D.add(line);
+        }
+      });
+    }
+
+    function setupGlobeInteractions(canvas) {
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2();
+
+      const getPinchDistance = (touches) => {
+        const dx = touches[0].clientX - touches[1].clientX;
+        const dy = touches[0].clientY - touches[1].clientY;
+        return Math.hypot(dx, dy);
+      };
+
+      canvas.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        dragMoved = false;
+        prevPointerX = e.clientX;
+        prevPointerY = e.clientY;
+        velX = 0;
+        velY = 0;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (state.viewMode !== 'globe' || state.activeTab !== 'map') return;
+
+        if (isDragging) {
+          const dx = e.clientX - prevPointerX;
+          const dy = e.clientY - prevPointerY;
+          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
+
+          const rotSpeed = 0.0045 * (cameraDist / 2.75);
+          velY = dx * rotSpeed;
+          velX = dy * rotSpeed;
+          targetRotY += velY;
+          targetRotX = Math.max(-1.42, Math.min(1.42, targetRotX + velX));
+
+          prevPointerX = e.clientX;
+          prevPointerY = e.clientY;
+          document.getElementById('globe-hover-tag').classList.add('hidden');
+        } else {
+          const rect = canvas.getBoundingClientRect();
+          pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(pointerNDC, camera);
+          const pinHits = raycaster.intersectObjects(pinMeshes3D, false);
+          const tag = document.getElementById('globe-hover-tag');
+          if (pinHits.length > 0) {
+            const p = state.places.find(x => x.id === pinHits[0].object.userData.placeId);
+            if (p) {
+              canvas.style.cursor = 'pointer';
+              tag.textContent = `${p.name} (${p.country})`;
+              tag.style.left = `${e.clientX}px`;
+              tag.style.top = `${e.clientY}px`;
+              tag.classList.remove('hidden');
+              return;
+            }
+          }
+          canvas.style.cursor = 'grab';
+          tag.classList.add('hidden');
+        }
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        if (!dragMoved && state.viewMode === 'globe' && state.activeTab === 'map') {
+          handleGlobeTap(e.clientX, e.clientY, canvas, raycaster, pointerNDC);
+        }
+      });
+
+      // Zoom con rotellina SOLO dentro il Globo 3D (non cambia mai vista da solo!)
+      canvas.addEventListener('wheel', (e) => {
+        if (state.viewMode !== 'globe') return;
+        e.preventDefault();
+        targetCameraDist = Math.max(1.38, Math.min(4.6, targetCameraDist + e.deltaY * 0.0014));
+      }, { passive: false });
+
+      // Touch events (Drag 1 dito + Pinch-to-Zoom 2 dita bloccato sul Globo 3D)
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          isDragging = true;
+          dragMoved = false;
+          prevPointerX = e.touches[0].clientX;
+          prevPointerY = e.touches[0].clientY;
+          velX = 0;
+          velY = 0;
+        } else if (e.touches.length === 2) {
+          isDragging = false;
+          initialPinchDist = getPinchDistance(e.touches);
+          initialPinchCamDist = targetCameraDist;
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (state.viewMode !== 'globe') return;
+        if (e.touches.length === 1 && isDragging) {
+          const dx = e.touches[0].clientX - prevPointerX;
+          const dy = e.touches[0].clientY - prevPointerY;
+          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+
+          const rotSpeed = 0.0052 * (cameraDist / 2.75);
+          velY = dx * rotSpeed;
+          velX = dy * rotSpeed;
+          targetRotY += velY;
+          targetRotX = Math.max(-1.42, Math.min(1.42, targetRotX + velX));
+
+          prevPointerX = e.touches[0].clientX;
+          prevPointerY = e.touches[0].clientY;
+        } else if (e.touches.length === 2 && initialPinchDist) {
+          const currDist = getPinchDistance(e.touches);
+          const scale = initialPinchDist / currDist;
+          targetCameraDist = Math.max(1.38, Math.min(4.6, initialPinchCamDist * scale));
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0) {
+          if (isDragging && !dragMoved && state.viewMode === 'globe' && state.activeTab === 'map') {
+            handleGlobeTap(prevPointerX, prevPointerY, canvas, raycaster, pointerNDC);
+          }
+          isDragging = false;
+          initialPinchDist = null;
+        }
+      });
+    }
+
+    function handleGlobeTap(clientX, clientY, canvas, raycaster, pointerNDC) {
+      const rect = canvas.getBoundingClientRect();
+      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointerNDC, camera);
+
+      const pinHits = raycaster.intersectObjects(pinMeshes3D, false);
+      if (pinHits.length > 0) {
+        const placeId = pinHits[0].object.userData.placeId;
+        if (placeId) {
+          selectPlace(placeId);
+          return;
+        }
+      }
+
+      if (state.selectedPlaceId) {
+        closeDetailSheet();
+        return;
+      }
+
+      const earthHits = raycaster.intersectObject(earthMesh, false);
+      if (earthHits.length > 0) {
+        const localPoint = earthMesh.worldToLocal(earthHits[0].point.clone());
+        const { lat, lng } = vector3ToLatLng(localPoint);
+        startAddPlaceAtCoordinates(lat, lng);
+      }
+    }
+
+    function getGlobeCenterLatLng() {
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const hits = raycaster.intersectObject(earthMesh, false);
+      if (hits.length > 0) {
+        const localPt = earthMesh.worldToLocal(hits[0].point.clone());
+        return vector3ToLatLng(localPt);
+      }
+      return { lat: 41.9, lng: 12.5 };
+    }
+
+    function focusGlobeOnLatLng(lat, lng, zoomDist = 1.85) {
+      const theta = (lng + 180) * (Math.PI / 180);
+      targetRotY = -theta - Math.PI / 2;
+      targetRotX = (lat * Math.PI) / 180;
+      targetRotX = Math.max(-1.4, Math.min(1.4, targetRotX));
+      targetCameraDist = zoomDist;
+      velX = 0;
+      velY = 0;
+    }
+
+    function animateGlobe() {
+      requestAnimationFrame(animateGlobe);
+
+      if (state.viewMode !== 'globe' || state.activeTab !== 'map') return;
+
+      if (!isDragging) {
+        targetRotY += velY;
+        targetRotX = Math.max(-1.42, Math.min(1.42, targetRotX + velX));
+        velX *= 0.92;
+        velY *= 0.92;
+      }
+
+      globeRotX += (targetRotX - globeRotX) * 0.14;
+      globeRotY += (targetRotY - globeRotY) * 0.14;
+      cameraDist += (targetCameraDist - cameraDist) * 0.14;
+
+      earthMesh.rotation.x = globeRotX;
+      earthMesh.rotation.y = globeRotY;
+      camera.position.z = cameraDist;
+
+      renderer.render(scene, camera);
+    }
+
+    /**
+     * =========================================================================
+     * 4. MAPPA DETTAGLIO 2D LEAFLET (STRADALE & SATELLITE)
+     *    FIX DEFINITIVO: NESSUN CAMBIO AUTOMATICO DI MODALITÀ ALLO ZOOM OUT!
+     * =========================================================================
+     */
+    let leafletMap = null;
+    let streetTileLayer = null;
+    let satelliteTileLayer = null;
+    let satelliteLabelsLayer = null;
+    let leafletMarkersLayer = null;
+    let leafletRoutesLayer = null;
+
+    function initLeafletMap() {
+      leafletMap = L.map('leaflet-map', {
+        center: [41.9028, 12.4964],
+        zoom: 6,
+        minZoom: 2,
+        maxZoom: 19,
+        worldCopyJump: true,
+        zoomControl: false
+      });
+
+      streetTileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        attribution: '© OpenStreetMap, © CARTO',
+        maxZoom: 19
+      });
+
+      satelliteTileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: '© Esri, Maxar, Earthstar',
+        maxZoom: 19
+      });
+
+      // Layer opzionale delle etichette città/confini sopra il Satellite
+      satelliteLabelsLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        opacity: 0.9
+      });
+
+      streetTileLayer.addTo(leafletMap);
+      leafletRoutesLayer = L.layerGroup().addTo(leafletMap);
+      leafletMarkersLayer = L.layerGroup().addTo(leafletMap);
+
+      leafletMap.on('click', (e) => {
+        if (state.selectedPlaceId) {
+          closeDetailSheet();
+          return;
+        }
+        startAddPlaceAtCoordinates(e.latlng.lat, e.latlng.lng);
+      });
+
+      // NOTA: Rimosso qualsiasi handler 'zoomend' che forzava il ritorno al Globo 3D.
+      // La vista Stradale o Satellite resta bloccata finché l'utente non cambia scheda in alto.
+
+      rebuildLeafletMarkers();
+    }
+
+    function rebuildLeafletMarkers() {
+      if (!leafletMarkersLayer || !leafletRoutesLayer) return;
+      leafletMarkersLayer.clearLayers();
+      leafletRoutesLayer.clearLayers();
+
+      const visiblePlaces = getFilteredPlaces();
+
+      // Linee tratteggiate di itinerario 2D
+      const tripsMap = new Map();
+      visiblePlaces.forEach(p => {
+        const t = (p.tripName || '').trim();
+        if (!t) return;
+        const arr = tripsMap.get(t) || [];
+        arr.push(p);
+        tripsMap.set(t, arr);
+      });
+
+      tripsMap.forEach(stops => {
+        if (stops.length < 2) return;
+        const sorted = [...stops].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+        const latlngs = sorted.map(s => [s.lat, s.lng]);
+        L.polyline(latlngs, {
+          color: state.viewMode === 'satellite' ? '#fde047' : '#334155',
+          weight: 2.5,
+          dashArray: '6, 6',
+          opacity: 0.85
+        }).addTo(leafletRoutesLayer);
+      });
+
+      visiblePlaces.forEach(place => {
+        const icon = L.divIcon({
+          className: 'custom-leaflet-icon',
+          html: createPinMarkup(place),
+          iconSize: [34, 34],
+          iconAnchor: [17, 34]
+        });
+
+        const marker = L.marker([place.lat, place.lng], { icon });
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          selectPlace(place.id);
+        });
+        marker.addTo(leafletMarkersLayer);
+      });
+
+      lucide.createIcons();
+    }
+
+    function switchMapViewMode(mode, centerLat = null, centerLng = null, zoomLevel = null) {
+      state.viewMode = mode;
+
+      document.querySelectorAll('.view-mode-btn').forEach(btn => {
+        const active = btn.dataset.viewMode === mode;
+        btn.className = active
+          ? 'view-mode-btn px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-white shadow-xs flex items-center gap-1.5 transition'
+          : 'view-mode-btn px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1.5 transition';
+      });
+
+      const globeDiv = document.getElementById('globe-container');
+      const leafletDiv = document.getElementById('leaflet-container');
+      const satSubbar = document.getElementById('satellite-subbar');
+      const globeLegend = document.getElementById('globe-legend');
+
+      document.getElementById('globe-hover-tag').classList.add('hidden');
+      satSubbar.classList.toggle('hidden', mode !== 'satellite');
+      globeLegend.classList.toggle('hidden', mode !== 'globe');
+
+      if (mode === 'globe') {
+        if (centerLat !== null && centerLng !== null) {
+          focusGlobeOnLatLng(centerLat, centerLng, 2.25);
+        } else if (leafletMap && !leafletDiv.classList.contains('hidden')) {
+          const c = leafletMap.getCenter();
+          focusGlobeOnLatLng(c.lat, c.lng, 2.25);
+        }
+        leafletDiv.classList.add('hidden');
+        globeDiv.classList.remove('hidden');
+        rebuildGlobe3DPins();
+      } else {
+        let lat = centerLat;
+        let lng = centerLng;
+        if (lat === null || lng === null) {
+          if (!globeDiv.classList.contains('hidden')) {
+            const c = getGlobeCenterLatLng();
+            lat = c.lat;
+            lng = c.lng;
+          } else if (leafletMap) {
+            const c = leafletMap.getCenter();
+            lat = c.lat;
+            lng = c.lng;
+          } else {
+            lat = 41.9028;
+            lng = 12.4964;
+          }
+        }
+
+        globeDiv.classList.add('hidden');
+        leafletDiv.classList.remove('hidden');
+
+        if (leafletMap) {
+          if (mode === 'street') {
+            if (leafletMap.hasLayer(satelliteTileLayer)) leafletMap.removeLayer(satelliteTileLayer);
+            if (leafletMap.hasLayer(satelliteLabelsLayer)) leafletMap.removeLayer(satelliteLabelsLayer);
+            if (!leafletMap.hasLayer(streetTileLayer)) streetTileLayer.addTo(leafletMap);
+          } else if (mode === 'satellite') {
+            if (leafletMap.hasLayer(streetTileLayer)) leafletMap.removeLayer(streetTileLayer);
+            if (!leafletMap.hasLayer(satelliteTileLayer)) satelliteTileLayer.addTo(leafletMap);
+            if (state.satelliteLabels && !leafletMap.hasLayer(satelliteLabelsLayer)) {
+              satelliteLabelsLayer.addTo(leafletMap);
+            }
+          }
+
+          setTimeout(() => {
+            leafletMap.invalidateSize();
+            const targetZoom = zoomLevel !== null ? zoomLevel : leafletMap.getZoom();
+            leafletMap.setView([lat, lng], targetZoom);
+            rebuildLeafletMarkers();
+          }, 30);
+        }
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 5. RICERCA MULTI-MOTORE (NOMINATIM + PHOTON + DIZIONARIO FALLBACK)
+     * =========================================================================
+     */
+    function createPinMarkup(place) {
+      const cat = CATEGORIES[place.category] || CATEGORIES.city;
+      const isVisited = place.status === 'visited';
+      const starBadge = isVisited && place.rating === 5 ? `<span class="pin-star-badge">★</span>` : '';
+
+      if (isVisited) {
+        return `
+          <div class="pin-bubble pin-visited" style="background-color: ${cat.color};">
+            <div class="pin-bubble-inner">
+              <i data-lucide="${cat.icon}" class="w-4 h-4 text-white"></i>
+            </div>
+            ${starBadge}
+          </div>
+        `;
+      } else {
+        return `
+          <div class="pin-bubble pin-wishlist" style="color: ${cat.color};">
+            <div class="pin-bubble-inner">
+              <i data-lucide="${cat.icon}" class="w-4 h-4"></i>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    function getFilteredPlaces() {
+      return state.places.filter(p => {
+        if (state.filterStatus !== 'all' && p.status !== state.filterStatus) return false;
+        if (state.filterCategory !== 'all' && p.category !== state.filterCategory) return false;
+        if (state.filterOnly5Stars && p.rating !== 5) return false;
+        return true;
+      });
+    }
+
+    function mapCountryToContinent(countryName, countryCode, lat, lng) {
+      const code = (countryCode || '').toUpperCase();
+      const byCode = WORLD_COUNTRIES.find(c => c.code === code);
+      if (byCode) return { country: byCode.name, code: byCode.code, continent: byCode.continent };
+
+      const byName = WORLD_COUNTRIES.find(c => c.name.toLowerCase() === (countryName || '').toLowerCase());
+      if (byName) return { country: byName.name, code: byName.code, continent: byName.continent };
+
+      let continent = 'Europa';
+      if (lat < -60) continent = 'Antartide';
+      else if (lng >= -170 && lng <= -30 && lat >= 12) continent = 'Nord America';
+      else if (lng >= -90 && lng <= -30 && lat < 12) continent = 'Sud America';
+      else if (lng >= -20 && lng <= 55 && lat < 35 && lat >= -38) continent = 'Africa';
+      else if (lng > 110 && lat < -10) continent = 'Oceania';
+      else if (lng > 35 && lat >= -10) continent = 'Asia';
+
+      return { country: countryName || 'Italia', code, continent };
+    }
+
+    async function startAddPlaceAtCoordinates(lat, lng, presetName = '') {
+      showToast('Rilevamento località...');
+
+      let name = presetName;
+      let city = '';
+      let geo = mapCountryToContinent('', '', lat, lng);
+      let resolved = false;
+
+      try {
+        const bdcUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=it`;
+        const res = await fetch(bdcUrl);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.countryName) {
+            geo = mapCountryToContinent(data.countryName, data.countryCode, lat, lng);
+            city = data.city || data.locality || data.principalSubdivision || '';
+            if (!name) name = data.locality || data.city || data.principalSubdivision || data.countryName;
+            resolved = true;
+          }
+        }
+      } catch (e) {}
+
+      if (!resolved) {
+        try {
+          const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&accept-language=it&lat=${lat}&lon=${lng}`;
+          const res = await fetch(nomUrl);
+          if (res.ok) {
+            const data = await res.json();
+            const addr = data.address || {};
+            geo = mapCountryToContinent(addr.country, addr.country_code, lat, lng);
+            city = addr.city || addr.town || addr.village || addr.municipality || '';
+            if (!name) {
+              name = data.name || addr.museum || addr.tourism || addr.beach || addr.historic || addr.road || city || 'Nuovo luogo';
+            }
+          }
+        } catch (e) {
+          if (!name) name = 'Nuovo luogo';
+        }
+      }
+
+      openPlaceModal({
+        name: name || 'Nuovo luogo',
+        city,
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        country: geo.country,
+        countryCode: geo.code,
+        continent: geo.continent
+      });
+    }
+
+    function searchLocalFallback(query) {
+      const q = query.toLowerCase().trim();
+      return POPULAR_PLACES_FALLBACK.filter(item => {
+        if (item.name.toLowerCase().includes(q)) return true;
+        if (item.city.toLowerCase().includes(q)) return true;
+        if (item.region.toLowerCase().includes(q)) return true;
+        if (item.aliases.some(a => a.includes(q) || q.includes(a))) return true;
+        return false;
+      }).map(item => ({
+        name: item.name,
+        city: item.city,
+        subtitle: `${item.region}, ${item.country}`,
+        country: item.country,
+        countryCode: item.code,
+        continent: item.continent,
+        lat: item.lat,
+        lng: item.lng
+      }));
+    }
+
+    async function executePlaceSearch(rawQuery) {
+      const q = rawQuery.trim();
+      const loader = document.getElementById('search-loader');
+      const dropdown = document.getElementById('search-dropdown');
+
+      if (q.length < 2) {
+        dropdown.classList.add('hidden');
+        return;
+      }
+
+      loader.classList.remove('hidden');
+
+      const localMatches = searchLocalFallback(q);
+
+      const nominatimPromise = fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=it&addressdetails=1&limit=6&q=${encodeURIComponent(q)}`
+      )
+        .then(r => (r.ok ? r.json() : []))
+        .then(list =>
+          (Array.isArray(list) ? list : []).map(item => {
+            const lat = parseFloat(item.lat);
+            const lng = parseFloat(item.lon);
+            const addr = item.address || {};
+            const title = item.name || item.display_name.split(',')[0];
+            const city = addr.city || addr.town || addr.village || addr.municipality || title;
+            const geo = mapCountryToContinent(addr.country, addr.country_code, lat, lng);
+            const region = addr.state || addr.county || city || '';
+            return {
+              name: title,
+              city,
+              subtitle: [region, geo.country].filter(Boolean).join(', '),
+              country: geo.country,
+              countryCode: geo.code,
+              continent: geo.continent,
+              lat,
+              lng
+            };
+          })
+        )
+        .catch(() => []);
+
+      const photonPromise = fetch(
+        `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`
+      )
+        .then(r => (r.ok ? r.json() : { features: [] }))
+        .then(data =>
+          (data && Array.isArray(data.features) ? data.features : []).map(feat => {
+            const [lng, lat] = feat.geometry.coordinates;
+            const props = feat.properties || {};
+            const title = props.name || props.city || props.state || 'Località';
+            const city = props.city || props.town || title;
+            const geo = mapCountryToContinent(props.country, props.countrycode, lat, lng);
+            const region = props.state || props.county || city || '';
+            return {
+              name: title,
+              city,
+              subtitle: [region, geo.country].filter(Boolean).join(', '),
+              country: geo.country,
+              countryCode: geo.code,
+              continent: geo.continent,
+              lat,
+              lng
+            };
+          })
+        )
+        .catch(() => []);
+
+      const [nomResults, photonResults] = await Promise.all([nominatimPromise, photonPromise]);
+
+      const combined = [];
+      const addUnique = (item) => {
+        if (!item || isNaN(item.lat) || isNaN(item.lng)) return;
+        const isDup = combined.some(
+          existing =>
+            existing.name.toLowerCase() === item.name.toLowerCase() &&
+            Math.abs(existing.lat - item.lat) < 0.08 &&
+            Math.abs(existing.lng - item.lng) < 0.08
+        );
+        if (!isDup) combined.push(item);
+      };
+
+      localMatches.forEach(addUnique);
+      nomResults.forEach(addUnique);
+      photonResults.forEach(addUnique);
+
+      const finalResults = combined.slice(0, 7);
+
+      if (!finalResults.length) {
+        dropdown.innerHTML = `<div class="p-3.5 text-xs text-slate-500 text-center">Nessun risultato per "${escapeHtml(q)}"</div>`;
+      } else {
+        dropdown.innerHTML = finalResults
+          .map(
+            (item, index) => `
+            <button type="button" data-res-idx="${index}" class="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 flex items-center justify-between gap-2 transition">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-900 truncate">${escapeHtml(item.name)}</div>
+                <div class="text-[11px] text-slate-400 truncate">${escapeHtml(item.subtitle)}</div>
+              </div>
+              <span class="text-[11px] font-semibold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-lg shrink-0">+ Segna</span>
+            </button>
+          `
+          )
+          .join('');
+
+        dropdown.querySelectorAll('button[data-res-idx]').forEach(btn => {
+          btn.onclick = () => {
+            const chosen = finalResults[Number(btn.dataset.resIdx)];
+            dropdown.classList.add('hidden');
+            document.getElementById('search-input').value = '';
+            document.getElementById('search-clear').classList.add('hidden');
+
+            // Se l'utente è già su Satellite resta su Satellite, altrimenti passa a Stradale
+            const nextMode = state.viewMode === 'satellite' ? 'satellite' : 'street';
+            switchMapViewMode(nextMode, chosen.lat, chosen.lng, 12);
+
+            openPlaceModal({
+              name: chosen.name,
+              city: chosen.city,
+              lat: Number(chosen.lat.toFixed(6)),
+              lng: Number(chosen.lng.toFixed(6)),
+              country: chosen.country,
+              countryCode: chosen.countryCode,
+              continent: chosen.continent
+            });
+          };
+        });
+      }
+
+      dropdown.classList.remove('hidden');
+      loader.classList.add('hidden');
+    }
+
+    function setupSearchAndGps() {
+      const form = document.getElementById('search-form');
+      const input = document.getElementById('search-input');
+      const clearBtn = document.getElementById('search-clear');
+      const dropdown = document.getElementById('search-dropdown');
+
+      let debounceTimer = null;
+
+      input.addEventListener('input', () => {
+        const q = input.value.trim();
+        clearBtn.classList.toggle('hidden', q.length === 0);
+
+        clearTimeout(debounceTimer);
+        if (q.length < 2) {
+          dropdown.classList.add('hidden');
+          return;
+        }
+
+        debounceTimer = setTimeout(() => executePlaceSearch(q), 350);
+      });
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        clearTimeout(debounceTimer);
+        executePlaceSearch(input.value);
+      });
+
+      clearBtn.onclick = () => {
+        input.value = '';
+        clearBtn.classList.add('hidden');
+        dropdown.classList.add('hidden');
+      };
+
+      document.getElementById('btn-gps-locate').onclick = () => {
+        if (!navigator.geolocation) {
+          showToast('Geolocalizzazione non supportata.');
+          return;
+        }
+        showToast('Ricerca posizione GPS...');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const { latitude, longitude } = pos.coords;
+            const nextMode = state.viewMode === 'satellite' ? 'satellite' : 'street';
+            switchMapViewMode(nextMode, latitude, longitude, 15);
+            startAddPlaceAtCoordinates(latitude, longitude);
+          },
+          () => showToast('Impossibile ottenere la posizione GPS.'),
+          { enableHighAccuracy: true, timeout: 10000 }
+        );
+      };
+    }
+
+    /**
+     * =========================================================================
+     * 6. SELEZIONE POSTO & BOTTOM SHEET DETTAGLIO CON MINI-GALLERIA FOTO
+     * =========================================================================
+     */
+    function selectPlace(placeId) {
+      const place = state.places.find(p => p.id === placeId);
+      if (!place) return;
+
+      state.selectedPlaceId = placeId;
+
+      if (state.viewMode === 'globe') {
+        focusGlobeOnLatLng(place.lat, place.lng, 1.85);
+      } else if (leafletMap) {
+        leafletMap.flyTo([place.lat, place.lng], Math.max(leafletMap.getZoom(), 13), { duration: 0.9 });
+      }
+
+      const cat = CATEGORIES[place.category] || CATEGORIES.city;
+      const isVisited = place.status === 'visited';
+      const flag = getFlagEmoji(place.countryCode);
+
+      const starsHtml = place.rating > 0
+        ? Array.from({ length: 5 }, (_, i) =>
+            `<i data-lucide="star" class="w-3.5 h-3.5 ${i < place.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-200'}"></i>`
+          ).join('')
+        : '<span class="text-xs text-slate-400">Nessun voto</span>';
+
+      const dateDisplay = place.dateEnd && place.dateEnd !== place.date
+        ? `${formatDateIT(place.date)} → ${formatDateIT(place.dateEnd)}`
+        : formatDateIT(place.date);
+
+      const photosHtml = place.photos && place.photos.length > 0
+        ? `
+          <div class="grid ${place.photos.length === 1 ? 'grid-cols-1' : 'grid-cols-2'} gap-2 mb-3">
+            ${place.photos.map(src => `
+              <img src="${src}" onclick="openLightbox('${src}')" alt="Foto ricordo" class="w-full h-36 object-cover rounded-2xl border border-slate-100 cursor-pointer" />
+            `).join('')}
+          </div>
+        `
+        : '';
+
+      const tagsHtml = (place.tags && place.tags.length > 0) || place.tripName
+        ? `
+          <div class="flex flex-wrap gap-1.5 mb-3">
+            ${place.tripName ? `<span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold">🧳 ${escapeHtml(place.tripName)}</span>` : ''}
+            ${(place.tags || []).map(t => `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium">#${escapeHtml(t)}</span>`).join('')}
+          </div>
+        `
+        : '';
+
+      const body = document.getElementById('detail-sheet-body');
+      body.innerHTML = `
+        <div class="flex items-start justify-between gap-3 mb-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 mb-1 flex-wrap">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold flex items-center gap-1" style="background-color: ${cat.bg}; color: ${cat.color}">
+                <i data-lucide="${cat.icon}" class="w-3 h-3"></i> ${cat.label}
+              </span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${isVisited ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">
+                ${isVisited ? '✓ Visitato' : '★ Da visitare'}
+              </span>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 leading-snug truncate">${escapeHtml(place.name)}</h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              ${flag} ${place.city ? escapeHtml(place.city) + ', ' : ''}${escapeHtml(place.country)} · ${escapeHtml(place.continent)} • ${dateDisplay}
+            </p>
+          </div>
+          <button type="button" onclick="closeDetailSheet()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1 mb-2.5">${starsHtml}</div>
+        ${tagsHtml}
+        ${photosHtml}
+
+        ${place.tip ? `
+          <div class="text-xs text-amber-900 bg-amber-50/80 p-2.5 rounded-xl border border-amber-200/80 mb-2.5 flex items-start gap-2">
+            <span class="shrink-0">💡</span>
+            <span><strong>Consiglio:</strong> ${escapeHtml(place.tip)}</span>
+          </div>
+        ` : ''}
+
+        ${place.notes ? `
+          <p class="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100 mb-3 leading-relaxed">
+            ${escapeHtml(place.notes)}
+          </p>
+        ` : ''}
+
+        <div class="flex items-center gap-2">
+          ${state.viewMode === 'globe' ? `
+            <button type="button" onclick="zoomToStreetFromDetail('${place.id}')" class="py-2.5 px-3 bg-sky-50 text-sky-700 hover:bg-sky-100 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="map" class="w-3.5 h-3.5"></i> Vista Via
+            </button>
+          ` : ''}
+          <button type="button" onclick="openEditPlace('${place.id}')" class="flex-1 py-2.5 bg-slate-800 text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Modifica
+          </button>
+          <button type="button" onclick="confirmDeletePlace('${place.id}')" class="py-2.5 px-3.5 bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-semibold rounded-xl flex items-center justify-center transition" aria-label="Elimina">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+        </div>
+      `;
+
+      document.getElementById('detail-sheet').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeDetailSheet() {
+      state.selectedPlaceId = null;
+      document.getElementById('detail-sheet').classList.add('hidden');
+    }
+
+    window.zoomToStreetFromDetail = function(placeId) {
+      const p = state.places.find(x => x.id === placeId);
+      if (!p) return;
+      switchMapViewMode('street', p.lat, p.lng, 14);
+    };
+
+    window.openLightbox = function(src) {
+      document.getElementById('lightbox-img').src = src;
+      document.getElementById('lightbox-modal').classList.remove('hidden');
+    };
+
+    /**
+     * =========================================================================
+     * 7. MODALE AGGIUNGI / MODIFICA POSTO (8 CATEGORIE, TAG, MULTI-FOTO)
+     * =========================================================================
+     */
+    function setupPlaceModal() {
+      const datalist = document.getElementById('countries-datalist');
+      WORLD_COUNTRIES.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.name;
+        datalist.appendChild(opt);
+      });
+
+      document.getElementById('field-country').addEventListener('change', (e) => {
+        const val = e.target.value.trim().toLowerCase();
+        const found = WORLD_COUNTRIES.find(c => c.name.toLowerCase() === val);
+        if (found) {
+          document.getElementById('field-continent').value = found.continent;
+          document.getElementById('field-country-code').value = found.code;
+        }
+      });
+
+      // 8 Categorie
+      const grid = document.getElementById('modal-categories-grid');
+      grid.innerHTML = Object.values(CATEGORIES).map(cat => `
+        <button type="button" data-modal-cat="${cat.id}" class="modal-cat-item p-2 rounded-xl border border-slate-200 bg-slate-50 text-left flex items-center gap-2 transition">
+          <span class="w-6 h-6 rounded-lg flex items-center justify-center text-white shrink-0" style="background-color: ${cat.color}">
+            <i data-lucide="${cat.icon}" class="w-3.5 h-3.5"></i>
+          </span>
+          <span class="text-[11px] font-semibold text-slate-700 truncate">${cat.label}</span>
+        </button>
+      `).join('');
+
+      grid.querySelectorAll('.modal-cat-item').forEach(btn => {
+        btn.onclick = () => selectModalCategory(btn.dataset.modalCat);
+      });
+
+      // Tag Compagnia/Stile
+      const tagsWrap = document.getElementById('modal-tags-wrap');
+      tagsWrap.innerHTML = TRIP_TAGS.map(tag => `
+        <button type="button" data-tag="${tag}" class="modal-tag-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70 transition">
+          ${tag}
+        </button>
+      `).join('');
+
+      tagsWrap.querySelectorAll('.modal-tag-btn').forEach(btn => {
+        btn.onclick = () => {
+          const t = btn.dataset.tag;
+          if (state.formTags.includes(t)) {
+            state.formTags = state.formTags.filter(x => x !== t);
+          } else {
+            state.formTags.push(t);
+          }
+          renderModalTags();
+        };
+      });
+
+      document.getElementById('toggle-visited').onclick = () => selectModalStatus('visited');
+      document.getElementById('toggle-wishlist').onclick = () => selectModalStatus('wishlist');
+
+      document.querySelectorAll('#star-selector .star-item').forEach(btn => {
+        btn.onclick = () => selectModalRating(Number(btn.dataset.star));
+      });
+      document.getElementById('btn-reset-stars').onclick = () => selectModalRating(0);
+
+      // Multi-foto (fino a 4)
+      document.getElementById('field-photos').onchange = async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        const remaining = 4 - state.formPhotos.length;
+        const toProcess = files.slice(0, remaining);
+
+        for (const f of toProcess) {
+          const compressed = await compressImageFile(f, 560, 0.68);
+          state.formPhotos.push(compressed);
+        }
+        e.target.value = '';
+        renderModalPhotosGrid();
+      };
+
+      document.getElementById('btn-close-modal').onclick = closePlaceModal;
+
+      document.getElementById('btn-modal-delete').onclick = () => {
+        const id = document.getElementById('field-id').value;
+        if (id) confirmDeletePlace(id, true);
+      };
+
+      document.getElementById('place-form').onsubmit = (e) => {
+        e.preventDefault();
+        savePlaceFromModal();
+      };
+    }
+
+    function renderModalTags() {
+      document.querySelectorAll('.modal-tag-btn').forEach(btn => {
+        const active = state.formTags.includes(btn.dataset.tag);
+        btn.className = active
+          ? 'modal-tag-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-white transition'
+          : 'modal-tag-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70 transition';
+      });
+    }
+
+    function renderModalPhotosGrid() {
+      const grid = document.getElementById('photos-preview-grid');
+      const counter = document.getElementById('photo-counter-label');
+      const addLabel = document.getElementById('label-add-photos');
+
+      counter.textContent = `${state.formPhotos.length} / 4`;
+      addLabel.classList.toggle('hidden', state.formPhotos.length >= 4);
+
+      if (!state.formPhotos.length) {
+        grid.classList.add('hidden');
+        grid.innerHTML = '';
+        return;
+      }
+
+      grid.classList.remove('hidden');
+      grid.classList.add('grid');
+      grid.innerHTML = state.formPhotos.map((src, idx) => `
+        <div class="relative aspect-square rounded-xl overflow-hidden border border-slate-200">
+          <img src="${src}" alt="Foto ${idx + 1}" class="w-full h-full object-cover" />
+          <button type="button" onclick="removeFormPhoto(${idx})" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 text-white text-[10px] flex items-center justify-center">✕</button>
+        </div>
+      `).join('');
+    }
+
+    window.removeFormPhoto = function(idx) {
+      state.formPhotos.splice(idx, 1);
+      renderModalPhotosGrid();
+    };
+
+    function selectModalStatus(status) {
+      state.formStatus = status;
+      const bVis = document.getElementById('toggle-visited');
+      const bWish = document.getElementById('toggle-wishlist');
+      const dLabel = document.getElementById('field-date-label');
+
+      if (status === 'visited') {
+        bVis.className = 'py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-white text-emerald-700 shadow-xs transition';
+        bWish.className = 'py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-500 transition';
+        dLabel.textContent = 'Data visita';
+      } else {
+        bWish.className = 'py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-white text-amber-600 shadow-xs transition';
+        bVis.className = 'py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-500 transition';
+        dLabel.textContent = 'Periodo previsto';
+      }
+    }
+
+    function selectModalCategory(catId) {
+      state.formCategory = catId;
+      document.querySelectorAll('.modal-cat-item').forEach(btn => {
+        const active = btn.dataset.modalCat === catId;
+        btn.className = active
+          ? 'modal-cat-item p-2 rounded-xl border-2 border-slate-800 bg-white text-left flex items-center gap-2 shadow-xs transition'
+          : 'modal-cat-item p-2 rounded-xl border border-slate-200 bg-slate-50 text-left flex items-center gap-2 opacity-75 hover:opacity-100 transition';
+      });
+    }
+
+    function selectModalRating(rating) {
+      state.formRating = rating;
+      const texts = ['Nessun voto', '1 ★ · Discreto', '2 ★ · Carino', '3 ★ · Bello', '4 ★ · Molto bello', '5 ★ · Top assoluto'];
+      document.getElementById('star-label').textContent = texts[rating] || 'Nessun voto';
+
+      document.querySelectorAll('#star-selector .star-item').forEach(btn => {
+        const val = Number(btn.dataset.star);
+        const svg = btn.querySelector('svg');
+        if (!svg) return;
+        if (val <= rating) {
+          svg.classList.add('fill-amber-400', 'text-amber-400');
+          svg.classList.remove('text-slate-300');
+        } else {
+          svg.classList.remove('fill-amber-400', 'text-amber-400');
+          svg.classList.add('text-slate-300');
+        }
+      });
+    }
+
+    function openPlaceModal(data = {}) {
+      const isEdit = Boolean(data.id);
+      document.getElementById('modal-heading').textContent = isEdit ? 'Modifica Posto' : 'Salva Posto';
+      document.getElementById('field-id').value = data.id || '';
+      document.getElementById('field-name').value = data.name || '';
+      document.getElementById('field-city').value = data.city || '';
+      document.getElementById('field-country').value = data.country || 'Italia';
+      document.getElementById('field-country-code').value = data.countryCode || '';
+      document.getElementById('field-continent').value = data.continent || 'Europa';
+
+      const tripsDatalist = document.getElementById('trips-datalist');
+      const existingTrips = [...new Set(state.places.map(p => p.tripName).filter(Boolean))];
+      tripsDatalist.innerHTML = existingTrips.map(t => `<option value="${escapeHtml(t)}"></option>`).join('');
+
+      const today = new Date().toISOString().slice(0, 10);
+      document.getElementById('field-date').value = data.date !== undefined ? data.date : today;
+      document.getElementById('field-date-end').value = data.dateEnd || '';
+      document.getElementById('field-trip').value = data.tripName || '';
+      document.getElementById('field-tip').value = data.tip || '';
+      document.getElementById('field-notes').value = data.notes || '';
+
+      const center = state.viewMode === 'globe' ? getGlobeCenterLatLng() : (leafletMap ? leafletMap.getCenter() : { lat: 41.9, lng: 12.5 });
+      const lat = data.lat !== undefined ? data.lat : Number(center.lat.toFixed(6));
+      const lng = data.lng !== undefined ? data.lng : Number(center.lng.toFixed(6));
+
+      document.getElementById('field-lat').value = lat;
+      document.getElementById('field-lng').value = lng;
+
+      selectModalStatus(data.status || 'visited');
+      selectModalCategory(data.category || 'museum');
+      selectModalRating(data.rating || 0);
+
+      state.formTags = Array.isArray(data.tags) ? [...data.tags] : [];
+      renderModalTags();
+
+      state.formPhotos = Array.isArray(data.photos) ? [...data.photos] : [];
+      renderModalPhotosGrid();
+
+      document.getElementById('btn-modal-delete').classList.toggle('hidden', !isEdit);
+      document.getElementById('place-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closePlaceModal() {
+      document.getElementById('place-modal').classList.add('hidden');
+    }
+
+    function savePlaceFromModal() {
+      const id = document.getElementById('field-id').value;
+      const name = document.getElementById('field-name').value.trim();
+      if (!name) return;
+
+      const countryStr = document.getElementById('field-country').value.trim() || 'Italia';
+      let countryCode = document.getElementById('field-country-code').value.trim();
+      if (!countryCode) {
+        const match = WORLD_COUNTRIES.find(c => c.name.toLowerCase() === countryStr.toLowerCase());
+        if (match) countryCode = match.code;
+      }
+
+      const placeObj = {
+        id: id || 'pin-' + Date.now(),
+        name,
+        city: document.getElementById('field-city').value.trim(),
+        status: state.formStatus,
+        category: state.formCategory,
+        rating: state.formRating,
+        date: document.getElementById('field-date').value,
+        dateEnd: document.getElementById('field-date-end').value,
+        country: countryStr,
+        countryCode,
+        continent: document.getElementById('field-continent').value,
+        lat: parseFloat(document.getElementById('field-lat').value),
+        lng: parseFloat(document.getElementById('field-lng').value),
+        tripName: document.getElementById('field-trip').value.trim(),
+        tags: [...state.formTags],
+        tip: document.getElementById('field-tip').value.trim(),
+        notes: document.getElementById('field-notes').value.trim(),
+        photos: [...state.formPhotos]
+      };
+
+      if (id) {
+        const idx = state.places.findIndex(p => p.id === id);
+        if (idx !== -1) state.places[idx] = placeObj;
+        showToast('Posto aggiornato');
+      } else {
+        state.places.unshift(placeObj);
+        showToast('Posto salvato nell’Atlante');
+      }
+
+      saveState();
+      closePlaceModal();
+      refreshAllUI();
+
+      if (state.activeTab === 'map') {
+        selectPlace(placeObj.id);
+      }
+    }
+
+    window.openEditPlace = function(placeId) {
+      const p = state.places.find(x => x.id === placeId);
+      if (!p) return;
+      closeDetailSheet();
+      openPlaceModal(p);
+    };
+
+    window.confirmDeletePlace = async function(placeId, alsoCloseModal = false) {
+      const ok = await showConfirmDialog(
+        'Elimina segnaposto',
+        'Vuoi eliminare definitivamente questo posto dal tuo Atlante?',
+        'Elimina'
+      );
+      if (!ok) return;
+
+      state.places = state.places.filter(p => p.id !== placeId);
+      saveState();
+      closeDetailSheet();
+      if (alsoCloseModal) closePlaceModal();
+      refreshAllUI();
+      showToast('Posto eliminato');
+    };
+
+    function compressImageFile(file, maxDim = 560, quality = 0.68) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 8. VISTA DIARIO / ELENCO (TAB 2)
+     * =========================================================================
+     */
+    function renderListTab() {
+      const countrySelect = document.getElementById('list-filter-country');
+      const currentCountryVal = countrySelect.value;
+      const uniqueCountries = [...new Set(state.places.map(p => p.country).filter(Boolean))].sort();
+      countrySelect.innerHTML = `<option value="all">Stato/Paese: Tutti</option>` +
+        uniqueCountries.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      if (uniqueCountries.includes(currentCountryVal)) countrySelect.value = currentCountryVal;
+
+      const tripSelect = document.getElementById('list-filter-trip');
+      const currentTripVal = tripSelect.value;
+      const uniqueTrips = [...new Set(state.places.map(p => p.tripName).filter(Boolean))].sort();
+      tripSelect.innerHTML = `<option value="all">Viaggio: Tutti</option>` +
+        uniqueTrips.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+      if (uniqueTrips.includes(currentTripVal)) tripSelect.value = currentTripVal;
+
+      const q = document.getElementById('list-search').value.trim().toLowerCase();
+      const statusF = document.getElementById('list-filter-status').value;
+      const catF = document.getElementById('list-filter-cat').value;
+      const contF = document.getElementById('list-filter-cont').value;
+      const countryF = countrySelect.value;
+      const tripF = tripSelect.value;
+
+      const filtered = state.places
+        .filter(p => {
+          if (statusF !== 'all' && p.status !== statusF) return false;
+          if (catF !== 'all' && p.category !== catF) return false;
+          if (contF !== 'all' && p.continent !== contF) return false;
+          if (countryF !== 'all' && p.country !== countryF) return false;
+          if (tripF !== 'all' && p.tripName !== tripF) return false;
+          if (q) {
+            const hay = `${p.name} ${p.city} ${p.country} ${p.continent} ${p.tripName} ${p.notes || ''} ${(p.tags || []).join(' ')}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+      document.getElementById('list-count-label').textContent = `${filtered.length} ${filtered.length === 1 ? 'posto' : 'posti'}`;
+
+      const container = document.getElementById('list-cards-container');
+      if (!filtered.length) {
+        container.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-slate-200/80 mt-4">
+            <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="map-pin" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-sm font-bold text-slate-800 mb-1">Nessun posto trovato</h3>
+            <p class="text-xs text-slate-500">Modifica i filtri o tocca il globo per segnare un nuovo luogo.</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      container.innerHTML = filtered.map(place => {
+        const cat = CATEGORIES[place.category] || CATEGORIES.city;
+        const isVisited = place.status === 'visited';
+        const flag = getFlagEmoji(place.countryCode);
+        const coverPhoto = place.photos && place.photos.length ? place.photos[0] : '';
+        const stars = place.rating > 0
+          ? `<span class="inline-flex items-center gap-0.5 text-amber-500 text-xs font-bold">★ <span class="text-slate-700">${place.rating}</span></span>`
+          : '';
+
+        return `
+          <article class="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs flex items-center gap-3.5">
+            ${coverPhoto ? `
+              <img src="${coverPhoto}" alt="${escapeHtml(place.name)}" class="w-16 h-16 rounded-xl object-cover shrink-0 border border-slate-100" />
+            ` : `
+              <div class="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0" style="background-color: ${cat.bg}; color: ${cat.color}">
+                <i data-lucide="${cat.icon}" class="w-6 h-6"></i>
+              </div>
+            `}
+
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${isVisited ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">
+                  ${isVisited ? 'Visitato' : 'Da visitare'}
+                </span>
+                <span class="text-[11px] font-medium text-slate-400">${cat.short}</span>
+                ${stars}
+              </div>
+              <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(place.name)}</h3>
+              <p class="text-xs text-slate-500 truncate mt-0.5">
+                ${flag} ${place.city ? escapeHtml(place.city) + ', ' : ''}${escapeHtml(place.country)} · ${formatDateIT(place.date)}
+              </p>
+              ${place.tripName ? `<div class="text-[10px] font-semibold text-indigo-600 mt-0.5 truncate">🧳 ${escapeHtml(place.tripName)}</div>` : ''}
+            </div>
+
+            <div class="flex flex-col gap-1.5 shrink-0">
+              <button type="button" onclick="locatePlaceFromList('${place.id}')" title="Vedi sulla mappa" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+                <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
+              </button>
+              <button type="button" onclick="openEditPlace('${place.id}')" title="Modifica" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+    }
+
+    window.locatePlaceFromList = function(placeId) {
+      switchBottomTab('map');
+      setTimeout(() => selectPlace(placeId), 100);
+    };
+
+    /**
+     * =========================================================================
+     * 9. SEZIONE STATISTICHE ULTRA-COMPLETA, PASSAPORTO, TRAGUARDI & CARTOLINA
+     * =========================================================================
+     */
+    function computeDistanceKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLon = ((lon2 - lon1) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.sin(dLon / 2) *
+          Math.sin(dLon / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function renderStatsTab() {
+      const visitedPlaces = state.places.filter(p => p.status === 'visited');
+      const wishlistPlaces = state.places.filter(p => p.status === 'wishlist');
+
+      // Mappa dettagliata degli Stati visitati (nome, codice, continente, conteggio, prima visita)
+      const visitedCountriesMap = new Map();
+      visitedPlaces.forEach(p => {
+        const key = (p.country || '').trim();
+        if (!key) return;
+        const entry = visitedCountriesMap.get(key) || {
+          name: key,
+          code: p.countryCode,
+          continent: p.continent,
+          count: 0,
+          firstDate: p.date || '9999-12-31'
+        };
+        entry.count += 1;
+        if (!entry.code && p.countryCode) entry.code = p.countryCode;
+        if (p.date && p.date < entry.firstDate) entry.firstDate = p.date;
+        visitedCountriesMap.set(key, entry);
+      });
+
+      // Mappa dettagliata degli Stati in Wishlist
+      const wishlistCountriesMap = new Map();
+      wishlistPlaces.forEach(p => {
+        const key = (p.country || '').trim();
+        if (!key) return;
+        const entry = wishlistCountriesMap.get(key) || {
+          name: key,
+          code: p.countryCode,
+          continent: p.continent,
+          count: 0
+        };
+        entry.count += 1;
+        if (!entry.code && p.countryCode) entry.code = p.countryCode;
+        wishlistCountriesMap.set(key, entry);
+      });
+
+      const visitedContinentsSet = new Set(visitedPlaces.map(p => p.continent));
+      const uniqueCities = new Set(visitedPlaces.map(p => (p.city || p.name).trim()).filter(Boolean));
+      const uniqueTrips = new Set(state.places.map(p => (p.tripName || '').trim()).filter(Boolean));
+
+      // Calcolo Km totali stimati dalla base di partenza
+      const [baseLat, baseLng] = state.homeBase.split(',').map(Number);
+      let totalKm = 0;
+      visitedPlaces.forEach(p => {
+        totalKm += Math.round(computeDistanceKm(baseLat, baseLng, p.lat, p.lng));
+      });
+
+      const ratedPlaces = state.places.filter(p => p.rating && p.rating > 0);
+      const avgRating = ratedPlaces.length > 0
+        ? (ratedPlaces.reduce((sum, p) => sum + p.rating, 0) / ratedPlaces.length).toFixed(1)
+        : '—';
+
+      const worldPct = ((visitedCountriesMap.size / 195) * 100).toFixed(1);
+      document.getElementById('kpi-world-pct').textContent = `${worldPct}%`;
+      document.getElementById('kpi-countries-ratio').textContent = `${visitedCountriesMap.size} / 195`;
+      document.getElementById('world-progress-bar').style.width = `${Math.min(100, parseFloat(worldPct))}%`;
+      document.getElementById('kpi-continents-badge').textContent = `${visitedContinentsSet.size} / 7 Continenti`;
+
+      document.getElementById('kpi-visited').textContent = visitedPlaces.length;
+      document.getElementById('kpi-wishlist').textContent = wishlistPlaces.length;
+      document.getElementById('kpi-cities').textContent = uniqueCities.size;
+      document.getElementById('kpi-km').textContent = totalKm.toLocaleString('it-IT');
+      document.getElementById('kpi-avg-rating').textContent = avgRating;
+      document.getElementById('kpi-trips').textContent = uniqueTrips.size;
+
+      // 1. PASSAPORTO DEGLI STATI (Visitati / Wishlist / Mancanti)
+      renderPassportCountries(visitedCountriesMap, wishlistCountriesMap);
+
+      // 2. CONTINENTI CON PERCENTUALE ESATTA PER CIASCUN CONTINENTE + STATI VISITATI
+      const contContainer = document.getElementById('stats-continents-list');
+      contContainer.innerHTML = CONTINENTS.map(c => {
+        const statesVisitedInCont = Array.from(visitedCountriesMap.values()).filter(s => s.continent === c.name);
+        const placesInCont = visitedPlaces.filter(p => p.continent === c.name).length;
+        const isVisited = statesVisitedInCont.length > 0 || placesInCont > 0;
+        const pct = Math.min(100, Math.round((statesVisitedInCont.length / c.totalCountries) * 100));
+
+        const stateNamesList = statesVisitedInCont.length > 0
+          ? statesVisitedInCont.map(s => `${getFlagEmoji(s.code)} ${escapeHtml(s.name)}`).join(' · ')
+          : 'Nessuno Stato ancora visitato';
+
+        return `
+          <div class="p-3.5 rounded-2xl border ${isVisited ? 'border-emerald-200/90 bg-emerald-50/35' : 'border-slate-100 bg-slate-50/70'}">
+            <div class="flex items-center justify-between mb-1.5">
+              <div class="flex items-center gap-2">
+                <span class="text-lg">${c.emoji}</span>
+                <div>
+                  <div class="text-xs font-bold text-slate-900">${c.name}</div>
+                  <div class="text-[11px] text-slate-500">
+                    ${statesVisitedInCont.length} / ${c.totalCountries} Stati · ${placesInCont} posti
+                  </div>
+                </div>
+              </div>
+              <div class="text-right">
+                <span class="text-xs font-extrabold ${isVisited ? 'text-emerald-700' : 'text-slate-400'}">${pct}%</span>
+                <div class="text-[10px] font-semibold ${isVisited ? 'text-emerald-600' : 'text-slate-400'}">
+                  ${isVisited ? '✓ Visitato' : 'Da visitare'}
+                </div>
+              </div>
+            </div>
+            <div class="w-full h-1.5 bg-slate-200/70 rounded-full overflow-hidden mb-2">
+              <div class="h-full bg-[#6ca680] rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+            </div>
+            <div class="text-[11px] text-slate-600 leading-relaxed">${stateNamesList}</div>
+          </div>
+        `;
+      }).join('');
+
+      // 3. CATEGORIE CON CONTEGGIO E PERCENTUALE
+      const catContainer = document.getElementById('stats-categories-list');
+      const totalVisitedCount = Math.max(1, visitedPlaces.length);
+      catContainer.innerHTML = Object.values(CATEGORIES).map(cat => {
+        const visCount = visitedPlaces.filter(p => p.category === cat.id).length;
+        const wishCount = wishlistPlaces.filter(p => p.category === cat.id).length;
+        const sharePct = visitedPlaces.length > 0 ? Math.round((visCount / totalVisitedCount) * 100) : 0;
+
+        return `
+          <button type="button" data-stats-cat="${cat.id}" class="p-3 rounded-2xl border border-slate-100 bg-slate-50/80 hover:bg-slate-100 flex items-center justify-between gap-2 text-left transition">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0" style="background-color: ${cat.color}">
+                <i data-lucide="${cat.icon}" class="w-4 h-4"></i>
+              </span>
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-slate-900 truncate">${cat.label}</div>
+                <div class="text-[11px] text-slate-500">
+                  <strong class="text-slate-800">${visCount}</strong> visitati (${sharePct}%) · ${wishCount} wishlist
+                </div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+          </button>
+        `;
+      }).join('');
+
+      catContainer.querySelectorAll('button[data-stats-cat]').forEach(btn => {
+        btn.onclick = () => {
+          document.getElementById('list-filter-cat').value = btn.dataset.statsCat;
+          document.getElementById('list-filter-status').value = 'visited';
+          document.getElementById('list-filter-cont').value = 'all';
+          document.getElementById('list-filter-country').value = 'all';
+          document.getElementById('list-filter-trip').value = 'all';
+          switchBottomTab('list');
+        };
+      });
+
+      // 4. RECORD PERSONALI, TIMELINE PER ANNO & TOP 5 STELLE
+      renderRecordsAndTimeline(visitedPlaces, visitedCountriesMap);
+
+      // 5. TRAGUARDI & BADGE
+      renderAchievements(visitedPlaces, visitedCountriesMap, visitedContinentsSet, uniqueTrips);
+
+      lucide.createIcons();
+    }
+
+    function renderPassportCountries(visitedCountriesMap, wishlistCountriesMap) {
+      const container = document.getElementById('passport-countries-container');
+      const searchWrap = document.getElementById('passport-search-wrap');
+
+      document.querySelectorAll('.passport-tab-btn').forEach(btn => {
+        const active = btn.dataset.passportTab === state.passportTab;
+        btn.className = active
+          ? 'passport-tab-btn px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs transition'
+          : 'passport-tab-btn px-2.5 py-1 rounded-lg text-slate-500 transition';
+      });
+
+      searchWrap.classList.toggle('hidden', state.passportTab !== 'unvisited');
+
+      if (state.passportTab === 'visited') {
+        const list = Array.from(visitedCountriesMap.values()).sort((a, b) => b.count - a.count);
+        if (!list.length) {
+          container.innerHTML = `<p class="text-xs text-slate-400 py-3 text-center">Nessuno Stato ancora visitato. Tocca il globo per iniziare!</p>`;
+          return;
+        }
+        container.innerHTML = list.map(item => `
+          <button type="button" data-passport-country="${escapeHtml(item.name)}" class="w-full p-2.5 rounded-xl bg-emerald-50/50 hover:bg-emerald-100/70 border border-emerald-200/70 flex items-center justify-between text-left transition">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-xl shrink-0">${getFlagEmoji(item.code)}</span>
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(item.name)}</div>
+                <div class="text-[10px] text-slate-500">${escapeHtml(item.continent)} ${item.firstDate !== '9999-12-31' ? '· Prima visita: ' + formatDateIT(item.firstDate) : ''}</div>
+              </div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-white text-emerald-700 text-[11px] font-bold border border-emerald-100 shrink-0">
+              ${item.count} ${item.count === 1 ? 'posto' : 'posti'}
+            </span>
+          </button>
+        `).join('');
+
+        container.querySelectorAll('button[data-passport-country]').forEach(btn => {
+          btn.onclick = () => {
+            renderListTab();
+            document.getElementById('list-filter-country').value = btn.dataset.passportCountry;
+            document.getElementById('list-filter-status').value = 'visited';
+            switchBottomTab('list');
+          };
+        });
+      } else if (state.passportTab === 'wishlist') {
+        const list = Array.from(wishlistCountriesMap.values()).sort((a, b) => b.count - a.count);
+        if (!list.length) {
+          container.innerHTML = `<p class="text-xs text-slate-400 py-3 text-center">Nessuno Stato salvato nella lista "Da visitare".</p>`;
+          return;
+        }
+        container.innerHTML = list.map(item => `
+          <button type="button" data-wish-country="${escapeHtml(item.name)}" class="w-full p-2.5 rounded-xl bg-amber-50/60 hover:bg-amber-100/70 border border-amber-200/70 flex items-center justify-between text-left transition">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-xl shrink-0">${getFlagEmoji(item.code)}</span>
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(item.name)}</div>
+                <div class="text-[10px] text-slate-500">${escapeHtml(item.continent)}</div>
+              </div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-white text-amber-700 text-[11px] font-bold border border-amber-100 shrink-0">
+              ${item.count} sogni
+            </span>
+          </button>
+        `).join('');
+
+        container.querySelectorAll('button[data-wish-country]').forEach(btn => {
+          btn.onclick = () => {
+            renderListTab();
+            document.getElementById('list-filter-country').value = btn.dataset.wishCountry;
+            document.getElementById('list-filter-status').value = 'wishlist';
+            switchBottomTab('list');
+          };
+        });
+      } else {
+        const q = document.getElementById('search-unvisited-country').value.trim().toLowerCase();
+        const unvisited = WORLD_COUNTRIES
+          .filter(c => !visitedCountriesMap.has(c.name))
+          .filter(c => !q || c.name.toLowerCase().includes(q) || c.continent.toLowerCase().includes(q));
+
+        container.innerHTML = `<div class="flex flex-wrap gap-1.5">${unvisited.map(c => `
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-medium">
+            <span>${getFlagEmoji(c.code)}</span>
+            <span>${escapeHtml(c.name)}</span>
+          </span>
+        `).join('')}</div>`;
+      }
+    }
+
+    function renderRecordsAndTimeline(visitedPlaces, visitedCountriesMap) {
+      // Stato più visitato
+      let topCountry = '—';
+      let maxCountryCount = 0;
+      visitedCountriesMap.forEach(v => {
+        if (v.count > maxCountryCount) {
+          maxCountryCount = v.count;
+          topCountry = `${getFlagEmoji(v.code)} ${v.name} (${v.count})`;
+        }
+      });
+
+      // Città più visitata
+      const cityCounts = new Map();
+      visitedPlaces.forEach(p => {
+        const c = (p.city || '').trim();
+        if (!c) return;
+        cityCounts.set(c, (cityCounts.get(c) || 0) + 1);
+      });
+      let topCity = '—';
+      let maxCityCount = 0;
+      cityCounts.forEach((cnt, name) => {
+        if (cnt > maxCityCount) {
+          maxCityCount = cnt;
+          topCity = `${name} (${cnt})`;
+        }
+      });
+
+      // Tag più usato
+      const tagCounts = new Map();
+      state.places.forEach(p => (p.tags || []).forEach(t => tagCounts.set(t, (tagCounts.get(t) || 0) + 1)));
+      let topTag = '—';
+      let maxTagCount = 0;
+      tagCounts.forEach((cnt, t) => {
+        if (cnt > maxTagCount) {
+          maxTagCount = cnt;
+          topTag = `#${t} (${cnt})`;
+        }
+      });
+
+      // Categoria preferita
+      let topCat = '—';
+      let maxCatCount = 0;
+      Object.values(CATEGORIES).forEach(cat => {
+        const cnt = visitedPlaces.filter(p => p.category === cat.id).length;
+        if (cnt > maxCatCount) {
+          maxCatCount = cnt;
+          topCat = `${cat.short} (${cnt})`;
+        }
+      });
+
+      document.getElementById('stats-records-grid').innerHTML = `
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="text-[10px] text-slate-400 font-semibold uppercase">Stato più esplorato</div>
+          <div class="text-xs font-bold text-slate-900 mt-0.5 truncate">${topCountry}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="text-[10px] text-slate-400 font-semibold uppercase">Città preferita</div>
+          <div class="text-xs font-bold text-slate-900 mt-0.5 truncate">${topCity}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="text-[10px] text-slate-400 font-semibold uppercase">Categoria #1</div>
+          <div class="text-xs font-bold text-slate-900 mt-0.5 truncate">${topCat}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="text-[10px] text-slate-400 font-semibold uppercase">Stile più frequente</div>
+          <div class="text-xs font-bold text-slate-900 mt-0.5 truncate">${topTag}</div>
+        </div>
+      `;
+
+      // Storico per Anno
+      const yearMap = new Map();
+      visitedPlaces.forEach(p => {
+        const y = p.date && p.date.length >= 4 ? p.date.slice(0, 4) : 'Altro';
+        yearMap.set(y, (yearMap.get(y) || 0) + 1);
+      });
+      const yearsSorted = Array.from(yearMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+      const maxYearVal = Math.max(1, ...yearsSorted.map(x => x[1]));
+
+      const yearlyEl = document.getElementById('stats-yearly-bars');
+      if (!yearsSorted.length) {
+        yearlyEl.innerHTML = `<p class="text-xs text-slate-400">Nessun dato temporale ancora disponibile.</p>`;
+      } else {
+        yearlyEl.innerHTML = yearsSorted.map(([yr, cnt]) => {
+          const wPct = Math.round((cnt / maxYearVal) * 100);
+          return `
+            <div class="flex items-center gap-2.5">
+              <span class="w-11 text-xs font-bold text-slate-700 shrink-0">${yr}</span>
+              <div class="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full bg-[#738296] rounded-full" style="width: ${wPct}%"></div>
+              </div>
+              <span class="w-8 text-right text-xs font-bold text-slate-800 shrink-0">${cnt}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Top 5 Stelle
+      const top5 = visitedPlaces.filter(p => p.rating === 5).slice(0, 5);
+      const topEl = document.getElementById('stats-top-places');
+      if (!top5.length) {
+        topEl.innerHTML = `<p class="text-xs text-slate-400">Assegna 5 stelle ai tuoi posti del cuore per vederli qui.</p>`;
+      } else {
+        topEl.innerHTML = top5.map(p => `
+          <button type="button" onclick="locatePlaceFromList('${p.id}')" class="w-full p-2.5 rounded-xl bg-amber-50/50 hover:bg-amber-50 border border-amber-100 flex items-center justify-between text-left transition">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(p.name)}</div>
+              <div class="text-[10px] text-slate-500">${getFlagEmoji(p.countryCode)} ${escapeHtml(p.country)}</div>
+            </div>
+            <span class="text-amber-500 text-xs font-bold shrink-0">★★★★★</span>
+          </button>
+        `).join('');
+      }
+    }
+
+    function renderAchievements(visitedPlaces, visitedCountriesMap, visitedContinentsSet, uniqueTrips) {
+      const museumsAndMonuments = visitedPlaces.filter(p => p.category === 'museum' || p.category === 'monument').length;
+      const beaches = visitedPlaces.filter(p => p.category === 'beach').length;
+      const fiveStars = visitedPlaces.filter(p => p.rating === 5).length;
+
+      const badges = [
+        { title: 'Primo Passo', desc: 'Visita il tuo primo luogo', current: visitedPlaces.length, target: 1, icon: 'compass' },
+        { title: 'Esploratrice', desc: 'Segna 10 posti visitati', current: visitedPlaces.length, target: 10, icon: 'map-pin' },
+        { title: 'Cultura & Arte', desc: 'Visita 5 musei o monumenti', current: museumsAndMonuments, target: 5, icon: 'landmark' },
+        { title: 'Amante del Mare', desc: 'Esplora 5 spiagge', current: beaches, target: 5, icon: 'umbrella' },
+        { title: 'Collezionista Stati', desc: 'Visita 5 Stati diversi', current: visitedCountriesMap.size, target: 5, icon: 'flag' },
+        { title: 'Giramondo', desc: 'Esplora almeno 3 continenti', current: visitedContinentsSet.size, target: 3, icon: 'globe' },
+        { title: 'Top Reviewer', desc: 'Dai 5 stelle a 5 posti', current: fiveStars, target: 5, icon: 'star' },
+        { title: 'Architetta Itinerari', desc: 'Crea 2 viaggi con più tappe', current: uniqueTrips.size, target: 2, icon: 'route' }
+      ];
+
+      const unlockedTotal = badges.filter(b => b.current >= b.target).length;
+      document.getElementById('badges-unlocked-count').textContent = `${unlockedTotal} / ${badges.length}`;
+
+      document.getElementById('stats-badges-grid').innerHTML = badges.map(b => {
+        const unlocked = b.current >= b.target;
+        const pct = Math.min(100, Math.round((b.current / b.target) * 100));
+        return `
+          <div class="p-3 rounded-2xl border ${unlocked ? 'border-amber-200 bg-amber-50/40' : 'border-slate-100 bg-slate-50/70 opacity-75'} flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${unlocked ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-500'}">
+              <i data-lucide="${b.icon}" class="w-4 h-4"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-900 truncate">${b.title}</span>
+                <span class="text-[10px] font-bold ${unlocked ? 'text-amber-600' : 'text-slate-400'}">${Math.min(b.current, b.target)}/${b.target}</span>
+              </div>
+              <div class="text-[10px] text-slate-500 truncate mb-1">${b.desc}</div>
+              <div class="w-full h-1.5 bg-slate-200/70 rounded-full overflow-hidden">
+                <div class="h-full ${unlocked ? 'bg-amber-500' : 'bg-slate-400'} rounded-full" style="width: ${pct}%"></div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /**
+     * Generatore "Cartolina Statistiche" PNG condivisibile
+     */
+    function generatePostcardImage() {
+      const visited = state.places.filter(p => p.status === 'visited');
+      const countries = [...new Set(visited.map(p => p.country).filter(Boolean))];
+      const continents = [...new Set(visited.map(p => p.continent).filter(Boolean))];
+      const worldPct = ((countries.length / 195) * 100).toFixed(1);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 900;
+      canvas.height = 1120;
+      const ctx = canvas.getContext('2d');
+
+      // Sfondo sfumato tenue
+      const grad = ctx.createLinearGradient(0, 0, 900, 1120);
+      grad.addColorStop(0, '#f8fafc');
+      grad.addColorStop(0.5, '#edf4f7');
+      grad.addColorStop(1, '#eef5f0');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 900, 1120);
+
+      // Card interna bianca
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(48, 48, 804, 1024, 36);
+      ctx.fill();
+
+      // Intestazione
+      ctx.fillStyle = '#64748b';
+      ctx.font = 'bold 20px Inter, sans-serif';
+      ctx.fillText('ATLANTE PERSONALE 3D', 96, 125);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '800 44px Inter, sans-serif';
+      ctx.fillText('Il Mio Passaporto Viaggi', 96, 182);
+
+      // Box Percentuale Mondiale
+      ctx.fillStyle = '#f1f5f9';
+      ctx.beginPath();
+      ctx.roundRect(96, 225, 708, 175, 24);
+      ctx.fill();
+
+      ctx.fillStyle = '#5b8e7d';
+      ctx.font = '800 64px Inter, sans-serif';
+      ctx.fillText(`${worldPct}%`, 132, 315);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 24px Inter, sans-serif';
+      ctx.fillText(`del mondo esplorato (${countries.length} Stati su 195)`, 132, 362);
+
+      // 3 Statistiche chiave
+      const boxes = [
+        { label: 'POSTI VISITATI', val: String(visited.length), x: 96 },
+        { label: 'STATI VISITATI', val: String(countries.length), x: 342 },
+        { label: 'CONTINENTI', val: `${continents.length}/7`, x: 588 }
+      ];
+      boxes.forEach(b => {
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.roundRect(b.x, 430, 216, 145, 20);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '800 42px Inter, sans-serif';
+        ctx.fillText(b.val, b.x + 24, 502);
+
+        ctx.fillStyle = '#64748b';
+        ctx.font = 'bold 16px Inter, sans-serif';
+        ctx.fillText(b.label, b.x + 24, 542);
+      });
+
+      // Elenco Stati visitati
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 24px Inter, sans-serif';
+      ctx.fillText('Stati esplorati:', 96, 635);
+
+      ctx.fillStyle = '#334155';
+      ctx.font = '500 22px Inter, sans-serif';
+      const countriesText = countries.length ? countries.join('  •  ') : 'Inizio del viaggio...';
+      wrapCanvasText(ctx, countriesText, 96, 680, 708, 34);
+
+      // Footer
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '500 18px Inter, sans-serif';
+      ctx.fillText(`Aggiornato il ${new Date().toLocaleDateString('it-IT')}`, 96, 1020);
+
+      const dataUrl = canvas.toDataURL('image/png');
+      document.getElementById('postcard-preview-img').src = dataUrl;
+      document.getElementById('postcard-modal').classList.remove('hidden');
+    }
+
+    function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
+      const words = text.split(' ');
+      let line = '';
+      let currY = y;
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n] + ' ';
+        if (ctx.measureText(testLine).width > maxWidth && n > 0) {
+          ctx.fillText(line, x, currY);
+          line = words[n] + ' ';
+          currY += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      ctx.fillText(line, x, currY);
+    }
+
+    /**
+     * =========================================================================
+     * 10. NAVIGAZIONE TAB, FILTRI MAPPA, ESTRAI WISHLIST & BACKUP JSON
+     * =========================================================================
+     */
+    function switchBottomTab(tab) {
+      state.activeTab = tab;
+
+      document.getElementById('tab-map').classList.toggle('hidden', tab !== 'map');
+      document.getElementById('tab-list').classList.toggle('hidden', tab !== 'list');
+      document.getElementById('tab-list').classList.toggle('flex', tab === 'list');
+      document.getElementById('tab-stats').classList.toggle('hidden', tab !== 'stats');
+      document.getElementById('tab-stats').classList.toggle('flex', tab === 'stats');
+
+      document.querySelectorAll('.bottom-nav-btn').forEach(btn => {
+        const active = btn.dataset.nav === tab;
+        btn.className = active
+          ? 'bottom-nav-btn flex-1 flex flex-col items-center justify-center gap-1 py-1.5 text-slate-900 transition'
+          : 'bottom-nav-btn flex-1 flex flex-col items-center justify-center gap-1 py-1.5 text-slate-400 hover:text-slate-600 transition';
+        btn.querySelector('span').className = active ? 'text-[11px] font-bold' : 'text-[11px] font-medium';
+      });
+
+      if (tab === 'map') {
+        if (state.viewMode !== 'globe' && leafletMap) {
+          setTimeout(() => leafletMap.invalidateSize(), 40);
+        }
+      } else if (tab === 'list') {
+        renderListTab();
+      } else if (tab === 'stats') {
+        renderStatsTab();
+      }
+    }
+
+    function setupUIControls() {
+      const catWrap = document.getElementById('map-cat-filters');
+      catWrap.innerHTML = Object.values(CATEGORIES).map(cat => `
+        <button type="button" data-filter-cat="${cat.id}" class="map-cat-btn px-3 py-1.5 rounded-full text-xs font-medium bg-white/95 backdrop-blur text-slate-700 border border-slate-200/80 shadow-sm shrink-0 flex items-center gap-1.5 transition">
+          <span class="w-2 h-2 rounded-full" style="background-color: ${cat.color}"></span>
+          ${cat.short}
+        </button>
+      `).join('');
+
+      const listCatSel = document.getElementById('list-filter-cat');
+      Object.values(CATEGORIES).forEach(cat => {
+        const opt = document.createElement('option');
+        opt.value = cat.id;
+        opt.textContent = cat.label;
+        listCatSel.appendChild(opt);
+      });
+
+      document.querySelectorAll('.map-status-btn').forEach(btn => {
+        btn.onclick = () => {
+          state.filterStatus = btn.dataset.filterStatus;
+          document.querySelectorAll('.map-status-btn').forEach(b => {
+            const active = b === btn;
+            b.className = active
+              ? 'map-status-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-white shadow-sm shrink-0 flex items-center gap-1.5 transition'
+              : 'map-status-btn px-3 py-1.5 rounded-full text-xs font-medium bg-white/95 backdrop-blur text-slate-700 border border-slate-200/80 shadow-sm shrink-0 flex items-center gap-1.5 transition';
+          });
+          rebuildGlobe3DPins();
+          rebuildLeafletMarkers();
+        };
+      });
+
+      document.getElementById('btn-filter-5stars').onclick = (e) => {
+        state.filterOnly5Stars = !state.filterOnly5Stars;
+        const btn = e.currentTarget;
+        btn.className = state.filterOnly5Stars
+          ? 'px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-500 text-white shadow-sm shrink-0 flex items-center gap-1 transition'
+          : 'px-3 py-1.5 rounded-full text-xs font-medium bg-white/95 backdrop-blur text-slate-700 border border-slate-200/80 shadow-sm shrink-0 flex items-center gap-1 transition';
+        rebuildGlobe3DPins();
+        rebuildLeafletMarkers();
+      };
+
+      document.querySelectorAll('.map-cat-btn').forEach(btn => {
+        btn.onclick = () => {
+          const catId = btn.dataset.filterCat;
+          state.filterCategory = state.filterCategory === catId ? 'all' : catId;
+
+          document.querySelectorAll('.map-cat-btn').forEach(b => {
+            const active = b.dataset.filterCat === state.filterCategory;
+            b.className = active
+              ? 'map-cat-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-white shadow-sm shrink-0 flex items-center gap-1.5 transition'
+              : 'map-cat-btn px-3 py-1.5 rounded-full text-xs font-medium bg-white/95 backdrop-blur text-slate-700 border border-slate-200/80 shadow-sm shrink-0 flex items-center gap-1.5 transition';
+          });
+          rebuildGlobe3DPins();
+          rebuildLeafletMarkers();
+        };
+      });
+
+      document.querySelectorAll('.view-mode-btn').forEach(btn => {
+        btn.onclick = () => switchMapViewMode(btn.dataset.viewMode);
+      });
+
+      // Toggle etichette città sul Satellite
+      document.getElementById('btn-toggle-sat-labels').onclick = () => {
+        state.satelliteLabels = !state.satelliteLabels;
+        document.getElementById('sat-labels-text').textContent = `Nomi città: ${state.satelliteLabels ? 'ON' : 'OFF'}`;
+        if (leafletMap && state.viewMode === 'satellite') {
+          if (state.satelliteLabels) satelliteLabelsLayer.addTo(leafletMap);
+          else leafletMap.removeLayer(satelliteLabelsLayer);
+        }
+      };
+
+      // Tasto "Ispirami" -> Estrae una meta a caso dalla Wishlist
+      document.getElementById('btn-pick-wishlist').onclick = () => {
+        const wishlist = state.places.filter(p => p.status === 'wishlist');
+        if (!wishlist.length) {
+          showToast('Aggiungi prima qualche posto "Da visitare"!');
+          return;
+        }
+        const chosen = wishlist[Math.floor(Math.random() * wishlist.length)];
+        showToast(`✨ Prossima meta: ${chosen.name}!`);
+        selectPlace(chosen.id);
+      };
+
+      document.getElementById('btn-quick-add').onclick = () => openPlaceModal();
+      document.getElementById('btn-list-new').onclick = () => openPlaceModal();
+
+      document.getElementById('btn-dismiss-banner').onclick = () => {
+        localStorage.setItem(BANNER_DISMISSED_KEY, '1');
+        document.getElementById('sample-banner').classList.add('hidden');
+      };
+
+      document.getElementById('btn-clear-samples').onclick = async () => {
+        const ok = await showConfirmDialog(
+          'Svuota posti di esempio',
+          'Vuoi eliminare i posti di esempio per iniziare con il tuo Atlante personale vuoto?',
+          'Svuota'
+        );
+        if (!ok) return;
+        state.places = [];
+        saveState();
+        localStorage.setItem(BANNER_DISMISSED_KEY, '1');
+        document.getElementById('sample-banner').classList.add('hidden');
+        refreshAllUI();
+        showToast('Atlante svuotato');
+      };
+
+      ['list-search', 'list-filter-status', 'list-filter-cat', 'list-filter-cont', 'list-filter-country', 'list-filter-trip'].forEach(id => {
+        document.getElementById(id).addEventListener('input', renderListTab);
+        document.getElementById(id).addEventListener('change', renderListTab);
+      });
+
+      // Tab Passaporto Stati
+      document.querySelectorAll('.passport-tab-btn').forEach(btn => {
+        btn.onclick = () => {
+          state.passportTab = btn.dataset.passportTab;
+          renderStatsTab();
+        };
+      });
+      document.getElementById('search-unvisited-country').oninput = () => renderStatsTab();
+
+      // Base di partenza Km
+      const baseSel = document.getElementById('select-home-base');
+      baseSel.value = state.homeBase;
+      baseSel.onchange = () => {
+        state.homeBase = baseSel.value;
+        localStorage.setItem(HOME_BASE_KEY, state.homeBase);
+        renderStatsTab();
+      };
+
+      // Cartolina Statistiche
+      document.getElementById('btn-generate-postcard').onclick = generatePostcardImage;
+      document.getElementById('btn-close-postcard').onclick = () => document.getElementById('postcard-modal').classList.add('hidden');
+      document.getElementById('btn-download-postcard').onclick = () => {
+        const a = document.createElement('a');
+        a.href = document.getElementById('postcard-preview-img').src;
+        a.download = `cartolina-viaggi-${new Date().toISOString().slice(0, 10)}.png`;
+        a.click();
+        showToast('Cartolina salvata');
+      };
+
+      // Esporta / Importa JSON
+      document.getElementById('btn-export-backup').onclick = () => {
+        const payload = {
+          app: 'Atlante Personale 3D',
+          exportedAt: new Date().toISOString(),
+          places: state.places
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `atlante-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Backup JSON esportato');
+      };
+
+      document.getElementById('input-import-backup').onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const data = JSON.parse(ev.target.result);
+            if (Array.isArray(data.places)) {
+              state.places = data.places.map(normalizePlaceSchema);
+              saveState();
+              refreshAllUI();
+              showToast(`Importati ${data.places.length} posti!`);
+            } else {
+              showToast('Formato file JSON non valido.');
+            }
+          } catch {
+            showToast('Errore nella lettura del file.');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      };
+
+      document.querySelectorAll('.bottom-nav-btn').forEach(btn => {
+        btn.onclick = () => switchBottomTab(btn.dataset.nav);
+      });
+    }
+
+    function refreshAllUI() {
+      updateGlobeTexture();
+      rebuildGlobe3DPins();
+      rebuildLeafletMarkers();
+      renderListTab();
+      renderStatsTab();
+    }
+
+    /**
+     * =========================================================================
+     * 11. UTILITY
+     * =========================================================================
+     */
+    function getFlagEmoji(code) {
+      if (!code || code.length !== 2) return '🌍';
+      return String.fromCodePoint(...code.toUpperCase().split('').map(c => 127397 + c.charCodeAt(0)));
+    }
+
+    function formatDateIT(dateStr) {
+      if (!dateStr) return 'Senza data';
+      const parts = dateStr.split('-');
+      if (parts.length !== 3) return dateStr;
+      const months = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
+      return `${parseInt(parts[2], 10)} ${months[parseInt(parts[1], 10) - 1]} ${parts[0]}`;
+    }
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const pill = document.getElementById('toast-pill');
+      pill.textContent = msg;
+      pill.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => pill.classList.add('hidden'), 2600);
+    }
+
+    function showConfirmDialog(title, msg, okText = 'Conferma') {
+      return new Promise((resolve) => {
+        const dialog = document.getElementById('confirm-dialog');
+        document.getElementById('confirm-dialog-title').textContent = title;
+        document.getElementById('confirm-dialog-msg').textContent = msg;
+        const okBtn = document.getElementById('confirm-dialog-ok');
+        const cancelBtn = document.getElementById('confirm-dialog-cancel');
+        okBtn.textContent = okText;
+        dialog.classList.remove('hidden');
+
+        const done = (val) => {
+          dialog.classList.add('hidden');
+          okBtn.onclick = null;
+          cancelBtn.onclick = null;
+          resolve(val);
+        };
+        okBtn.onclick = () => done(true);
+        cancelBtn.onclick = () => done(false);
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 12. AVVIO APPLICAZIONE
+     * =========================================================================
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      setupUIControls();
+      setupSearchAndGps();
+      setupPlaceModal();
+      initThreeGlobe();
+      initLeafletMap();
+      refreshAllUI();
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
